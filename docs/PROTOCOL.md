@@ -1,6 +1,6 @@
 # CodeGo 通信协议 v1
 
-手机 App（客户端）与电脑端 `codego` 守护进程（服务端）之间的约定。所有通信都走局域网 IP，不经过任何云端。
+手机 App（客户端）与电脑端 `codego` 守护进程（服务端）之间的约定。默认走局域网 IP；设置了中转服务器时也可以从外面连入，见第 5 节。
 
 ## 1. 传输与安全
 
@@ -24,8 +24,10 @@
 二维码内容：
 
 ```
-codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code>&fp=<fp>
+codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code>&fp=<fp>[&r=<中转>]
 ```
+
+`r` 只在电脑设置了中转时出现：`<key>.<secret>@<host>:<port>`，含义见第 5 节。
 
 三种入口：
 
@@ -44,6 +46,7 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 请电脑弹出配对窗口。请求 `{ "clientId": "<App 安装时生成的 UUID>", "clientName": "Pixel 9" }`
 
 - `200` `{ "shown": true }`：窗口已在屏幕上（同一台手机重复请求、或二维码窗口已开着时，沿用现有窗口）。`false` 表示窗口打不开。
+- `403` `{ "error": "outside" }`：请求是从中转进来的，只有局域网里的手机能请电脑弹窗。
 - `403` `{ "error": "ignored" }`：电脑上点了「忽略」，10 分钟内不再为这台手机弹窗。
 - `429` `{ "error": "locked", "retryAfter": 60 }`：输错次数过多；`{ "error": "busy" }`：10 分钟内弹窗已达 10 次。
 - 旧版电脑端没有这个接口，返回 `401`。
@@ -60,7 +63,7 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 - `403` `{ "error": "bad_code" }`：配对码不对、已失效，或此刻没有人在电脑上配对
 - `429` `{ "error": "locked", "retryAfter": 60 }`
 
-客户端保存 `{deviceId, name, hosts[], port, token, fp}`。IP 变化时用 NSD 按 `deviceId` 重新定位。
+客户端保存 `{deviceId, name, hosts[], port, token, fp, relay}`。IP 变化时用 NSD 按 `deviceId` 重新定位。
 
 ## 3. HTTP 接口（需认证）
 
@@ -121,6 +124,19 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 实际生效的设置 = 会话的 `settings` 逐字段覆盖 `options.defaults`；已经不在列表里的模型、模式，以及所选模型不支持的强度，都当作没有选过。
 `settings.model` 为空串与字段不出现含义不同：前者是明确选了"默认"，后者是沿用 `defaults`。
 
+**AgentUsage**：一个助手的账号额度，放在 `agents[].usage` 里。还没读到、账号没有额度限制，或服务端是旧版时没有这一项。
+
+```jsonc
+{
+  "windows": [                   // 各项限额，至少一项
+    { "name": "5 小时", "used": 42.5,       // 已用百分比，0–100
+      "resetsAt": 1798224600000 }           // 恢复时间；0 = 未知或还没开始计
+  ],
+  "note": "点数余额 28,376",      // 需要单独说一句的情况，可能为空串
+  "at": 1798218000000            // 读取时间
+}
+```
+
 **Message**
 
 ```jsonc
@@ -168,8 +184,9 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 
 | `t` | 字段 | 说明 |
 | --- | --- | --- |
-| `hello` | `device{id,name,os}`, `agents[]`, `approvals[]`, `serverTime` | 连接成功后的第一帧。`agents[]` 每项 `{ "id", "name", "available", "version", "detail", "options" }`。`approvals` 为当前全部待处理审批。服务刚启动、还在首次扫描会话时连上来的客户端，要等扫描结束（最多 20 秒）才会收到这一帧，所以收到 `hello` 之后再请求 `sessions.list` 拿到的就是完整列表。 |
-| `agents` | `agents[]` | 助手的可用状态、可选模型或默认设置在 `hello` 之后发生了变化（例如某个助手启动得特别慢，或模型列表刚刚读到）。格式同 `hello.agents`。 |
+| `hello` | `device{id,name,os}`, `agents[]`, `approvals[]`, `net`, `serverTime` | 连接成功后的第一帧。`net` 见下一行。`agents[]` 每项 `{ "id", "name", "available", "version", "detail", "options", "usage" }`。`approvals` 为当前全部待处理审批。服务刚启动、还在首次扫描会话时连上来的客户端，要等扫描结束（最多 20 秒）才会收到这一帧，所以收到 `hello` 之后再请求 `sessions.list` 拿到的就是完整列表。 |
+| `net` | `net{hosts[], port, relay}` | 找到这台电脑的所有办法，客户端应记下来供以后重连。`relay` 为 `{ "host", "port", "key", "secret" }`，没有设置中转时为 `null`（客户端应清掉旧的）。电脑上改了中转设置时单独推送一次。 |
+| `agents` | `agents[]` | 助手的可用状态、可选模型、默认设置或额度在 `hello` 之后发生了变化（例如某个助手启动得特别慢，或模型列表刚刚读到）。格式同 `hello.agents`。 |
 | `session.upsert` | `session` | 会话新增或变化，发给所有连接。首次扫描期间不逐条推送。客户端应保证它与 `sessions.list` 的应答按到达顺序生效：应答之后到达的推送比应答里的列表新。 |
 | `session.remove` | `sessionId` | 会话被删除。 |
 | `msg.upsert` | `sessionId`, `message` | 只发给已 `session.open` 的连接。 |
@@ -193,6 +210,7 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 | `session.new` | `agent`, `cwd`, `text`, `attachments[]`, `settings`(可选) | `sessionId` |
 | `session.configure` | `sessionId`, `settings`(只含要改的 `model` / `effort` / `mode`) | `session`, `live`(bool)：`false` 表示正在运行的这一轮不受影响，从下一轮开始生效 |
 | `agent.configure` | `agent`, `settings`(同上) | `agents[]`；修改这个助手在这台电脑上的默认设置。`kind=full` 的模式不能设为默认，返回 `bad_request` |
+| `usage.refresh` | — | —；重新读取各助手的额度，结果以 `agents` 推送给所有连接。距上次读取不到 1 分钟时不会再读。旧版服务端返回 `bad_request` |
 | `session.interrupt` | `sessionId` | — |
 | `approval.respond` | `approvalId`, `decision`(`allow`\|`allow_always`\|`deny`), `note` | — |
 | `message.detail` | `sessionId`, `messageId` | `message`(不截断) |
@@ -231,3 +249,38 @@ VS Code / Codex 窗口里打开着时（`live=true` 且不是本守护进程在�
 20 秒收不到录音时服务端断开连接；录满 10 分钟时视同收到 `stop`。不支持本接口的旧版守护进程会直接断开，客户端应改用 `/v1/transcribe`。
 
 错误码：`unauthorized` `not_found` `agent_unavailable` `bad_request` `locked` `failed`。
+
+## 5. 中转
+
+手机和电脑都主动连到一台中转服务器（TCP，默认端口 47800），由它把两条连接接在一起。接通之后，上面跑的就是第 1 节的 TLS：客户端照样只认电脑的证书指纹，中转服务器只搬运密文。
+
+一台服务器可以有多个密钥，每个密钥是 `key`（8 位十六进制）加 `secret`（32 位十六进制），写成一串就是：
+
+```
+codego-relay://<key>:<secret>@<host>[:<port>]
+```
+
+`room` 是电脑的 `deviceId`，只在同一个 `key` 内有效。手机拿到的不是 `secret`，而是只能呼叫这一台电脑的
+`dialSecret = hex(HMAC-SHA256(secret, "dial " + room))` 的前 32 位；二维码的 `r` 和 `net.relay` 里的 `secret` 都是它。
+
+每条连接的开头是几行 ASCII 文本，以 `\n` 结尾，每行不超过 512 字节：
+
+1. 服务器：`codego-relay 1 <nonce>`，`nonce` 为 32 位十六进制，每条连接不同。
+2. 客户端说明身份，10 秒内必须发出。`mac` 是 HMAC-SHA256 的十六进制：
+
+| 谁 | 发送 | `mac` 的密钥和内容 |
+| --- | --- | --- |
+| 电脑，常驻连接 | `host <key> <room> <mac>` | `secret`，`host <nonce> <room>` |
+| 手机，呼叫电脑 | `dial <key> <room> <mac>` | `dialSecret`，`dial <nonce> <room>` |
+| 电脑，接听呼叫 | `accept <key> <room> <call> <mac>` | `secret`，`accept <nonce> <room> <call>` |
+
+3. 服务器：`ok`，或 `err <原因>` 后断开。原因：`auth`（密钥不对或已停用）、`offline`（电脑不在线或 10 秒内没有接听）、`busy`（连接数已满）、`gone`（呼叫已取消）、`proto`（格式不对）。
+
+`dial` 与 `accept` 在 `ok` 之后就是原始字节流，紧接着的第一个字节属于 TLS，读取前面几行时不能多读。任意一方断开，另一方随之断开。
+
+电脑的常驻连接上，服务器继续发送：
+
+- `open <call>`：有手机呼叫。电脑另开一条连接，用 `accept` 接听。
+- `ping`：每 20 秒一次，电脑回 `pong`；50 秒没有回应视为离线。
+
+同一个 `key` 与 `room` 再次以 `host` 连入时，新连接取代旧连接。
