@@ -13,7 +13,13 @@
 
 ## 2. 配对
 
-电脑端运行 `codego pair`，显示二维码、6 位配对码、短指纹与本机局域网 IP。配对码 10 分钟有效，用过即换；连续输错 5 次锁定 60 秒。
+配对码只在有人配对时存在，由下面三种方式之一产生：
+
+- 手机请求（`POST /v1/pair/request`）：电脑弹出窗口，显示手机名、6 位配对码和短指纹。
+- 在电脑上双击「CodeGo 配对」：弹出的窗口里还有二维码。
+- 在终端运行 `codego pair`：显示二维码、配对码、短指纹与本机局域网 IP。
+
+配对码最长 10 分钟有效，用过即失效；由窗口产生的配对码在窗口关闭时一并失效。其余时间一律拒绝配对。连续输错 5 次，配对码作废并锁定 60 秒。
 
 二维码内容：
 
@@ -23,9 +29,9 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 
 三种入口：
 
-1. **扫码**：指纹来自二维码，全程已认证。
-2. **局域网发现**：NSD 发现 `_codego._tcp`，从 TXT 取 `fp`，用户输入配对码，界面展示短指纹供比对。
-3. **手动输入** IP 与端口：先以"暂不校验"方式 `GET /v1/info` 取得 `fp`，展示短指纹供比对，再输入配对码。
+1. **局域网发现**：NSD 发现 `_codego._tcp`，从 TXT 取 `fp`，请电脑弹出配对窗口，用户比对短指纹并输入配对码。
+2. **扫码**：用户先在电脑上打开二维码。指纹来自二维码，全程已认证。
+3. **手动输入** IP 与端口：先以"暂不校验"方式 `GET /v1/info` 取得 `fp`，之后与第 1 种相同。
 
 ### `GET /v1/info`（免认证）
 
@@ -33,12 +39,25 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 { "app": "codego", "v": 1, "deviceId": "…", "name": "我的 MacBook", "os": "macOS 27.3", "fp": "…" }
 ```
 
+### `POST /v1/pair/request`（免认证）
+
+请电脑弹出配对窗口。请求 `{ "clientId": "<App 安装时生成的 UUID>", "clientName": "Pixel 9" }`
+
+- `200` `{ "shown": true }`：窗口已在屏幕上（同一台手机重复请求、或二维码窗口已开着时，沿用现有窗口）。`false` 表示窗口打不开。
+- `403` `{ "error": "ignored" }`：电脑上点了「忽略」，10 分钟内不再为这台手机弹窗。
+- `429` `{ "error": "locked", "retryAfter": 60 }`：输错次数过多；`{ "error": "busy" }`：10 分钟内弹窗已达 10 次。
+- 旧版电脑端没有这个接口，返回 `401`。
+
+### `POST /v1/pair/cancel`（免认证）
+
+手机上取消了配对。请求 `{ "clientId": "…" }`，只会关闭由这个 `clientId` 请求弹出的窗口，总是返回 `200`。
+
 ### `POST /v1/pair`（免认证）
 
 请求 `{ "code": "123456", "clientId": "<App 安装时生成的 UUID>", "clientName": "Pixel 9" }`
 
 - `200` `{ "token": "…", "deviceId": "…", "name": "…" }`
-- `403` `{ "error": "bad_code" }`
+- `403` `{ "error": "bad_code" }`：配对码不对、已失效，或此刻没有人在电脑上配对
 - `429` `{ "error": "locked", "retryAfter": 60 }`
 
 客户端保存 `{deviceId, name, hosts[], port, token, fp}`。IP 变化时用 NSD 按 `deviceId` 重新定位。
