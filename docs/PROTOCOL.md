@@ -73,6 +73,17 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 | `POST /v1/transcribe?lang=<语言标签或 auto>` | 语音输入的后备方式：实时连接（见 4.4）用不了时，把整段录音一次性上传。请求体为一段 16 kHz 单声道 16 位 PCM 的 WAV 录音（上限 16 MB），由电脑上的 whisper.cpp 在本地转写。返回 `{ "text" }`，没有听到人声时 `text` 为空串；电脑上没有装好 whisper 时返回 503 `{ "error": "unavailable", "message" }`。 |
 | `GET /v1/blob/<blobId>` | 取回附件原始字节（消息里带 `blobId` 的附件）。 |
 | `GET /v1/export?sessionId=<id>&format=md\|json` | 下载完整上下文。`md` 为 Markdown 文本，`json` 为 `{ session, messages }`（消息不截断）。 |
+| `GET /v1/files/<list\|recent\|info\|raw>` | 只读查看会话的项目文件夹，见下。 |
+
+**项目文件。** 四个接口都要带 `sessionId`，范围是这个会话的 `cwd`；`path` 相对于它。解析软链接之后落在文件夹外面的路径一律返回 403 `outside`；`cwd` 是用户主目录或其上级时返回 403 `too_wide`。
+出错时返回 `{ "error", "message" }`，`message` 可以直接显示；404 而没有 `message` 说明电脑端版本太旧，没有这组接口。
+
+- `list?path=&offset=0&limit=200&sort=name|time&hidden=0|1`：一层文件夹，文件夹在前。返回 `{ path, entries[], total, hidden }`，`hidden` 是没有列出的隐藏文件和依赖文件夹（`node_modules` 等）的个数。`limit` 上限 500。
+- `recent?limit=60`：整个项目里最近修改的文件，新的在前，不含隐藏文件、依赖和构建产物。返回 `{ entries[], partial }`；最多找 4 秒，没找完时 `partial` 为 `true`。
+- `info?path=`：查一个文件。`path` 可以是助手回复里的写法：绝对路径、`file://` 链接、百分号编码、带行号（`a.ts:12`、`a.ts#L12`），或者只有文件名（取项目里最近修改的同名文件）。返回一个 entry，另有 `mime`、`kind`（`image` | `markdown` | `table` | `text` | `other`）和可缺省的 `line`。
+- `raw?path=`：文件的原始字节，支持单段 `Range`。
+
+entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺省，为 `true` 时文件只在云盘上，读取时电脑要先下载。
 
 ## 4. WebSocket
 
@@ -92,14 +103,15 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
   "cwd": "/Users/me/proj/app",
   "project": "app",              // cwd 的最后一段
   "status": "idle",              // "idle" | "running" | "waiting"(等待审批/回答) | "error"
-  "updatedAt": 1798181791289,    // 毫秒
+  "updatedAt": 1798181791289,    // 毫秒：上一轮结束的时刻（完成、出错或被中断）。列表按它排序；一轮进行中、或只是在电脑上打开会话时都不变
   "preview": "最后一条消息的摘要",
   "origin": "vscode",            // "vscode" | "cli" | "desktop" | "codego" | "unknown"
   "live": true,                  // 空闲时：是否正开在电脑上的某个窗口/终端里（不含守护进程自己）；运行中恒为 true
   "driver": "none",              // "none" | "codego"(本守护进程在驱动) | "external"(电脑上的 IDE 在驱动)
   "queued": 0,                   // 已排队、尚未送达的手机指令数
   "settings": { "mode": "auto" },// 在手机上为这个会话选过的 model / effort / mode；没选过的字段不出现，沿用助手的默认
-  "usedModel": "Opus 5.6"        // 最近一次实际使用的模型名，未知时为空串
+  "usedModel": "Opus 5.6",       // 最近一次实际使用的模型名，未知时为空串
+  "usedEffort": "超高"            // 最近一次实际使用的思考强度（显示名），未知时为空串
 }
 ```
 
@@ -110,9 +122,10 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
   "models": [                    // 第一项的 id 为空串，表示"默认：交给助手自己决定"；读取失败时为空数组
     { "id": "opus", "name": "Opus 5.6", "description": "…",
       "efforts": [ { "id": "high", "name": "高" } ],   // 可选的思考强度，可能为空
-      "defaultEffort": "high",   // 可缺省：选了模型但没选强度时使用
-      "more": true }             // 可缺省：旧版模型，建议折叠
+      "defaultEffort": "high",   // 可缺省：选了模型但没选强度时使用；第一项（默认）上是电脑当前设置的强度
+      "more": true }             // 可缺省：不常用的模型，建议折叠
   ],
+  "moreLabel": "其他模型",       // 可缺省：折叠起来的那些模型的统称，缺省为「旧版模型」
   "modes": [
     { "id": "auto", "name": "自动模式", "description": "…",
       "kind": "auto" }           // "ask" | "edits" | "plan" | "auto" | "full"（从不询问，客户端应二次确认）
@@ -123,6 +136,22 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 
 实际生效的设置 = 会话的 `settings` 逐字段覆盖 `options.defaults`；已经不在列表里的模型、模式，以及所选模型不支持的强度，都当作没有选过。
 `settings.model` 为空串与字段不出现含义不同：前者是明确选了"默认"，后者是沿用 `defaults`。
+
+**SubAgent**：会话里的助手自己派出去干活的一个子 Agent。它们不作为会话出现在 `sessions.list` 里。
+
+```jsonc
+{
+  "id": "a57c62be…",             // 在所属会话内唯一，用作 session.fetch / message.detail 的 agentId
+  "title": "Review the diff",    // 任务名或角色名
+  "type": "general-purpose",     // 子 Agent 的种类，可能为空串
+  "model": "Opus 5.6",           // 显示名，未知时为空串
+  "effort": "超高",               // 显示名，未知时为空串
+  "status": "running",           // "running" | "done" | "error" | "stopped"（没做完就被停下）
+  "startedAt": 1798181791289,    // 毫秒，未知时为 0
+  "endedAt": 0,                  // 还在运行或未知时为 0
+  "preview": "最近说的话或做的事"  // 可能为空串
+}
+```
 
 **AgentUsage**：一个助手的账号额度，放在 `agents[].usage` 里。还没读到、账号没有额度限制，或服务端是旧版时没有这一项。
 
@@ -191,6 +220,7 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 | `session.remove` | `sessionId` | 会话被删除。 |
 | `msg.upsert` | `sessionId`, `message` | 只发给已 `session.open` 的连接。 |
 | `stream` | `sessionId`, `text` | 助手正在生成的临时文本（累计全文）。`text=null` 表示清除。收到同会话 assistant 的 `msg.upsert` 或状态离开 `running` 时也应清除。 |
+| `subagents` | `sessionId`, `agents[]` | 这个会话的全部子 Agent（SubAgent，按开始时间排列），每次都是完整列表。`session.open` 之后有子 Agent 时推送一次，之后有变化就再推送；只发给已 `session.open` 的连接。 |
 | `approval.request` | `approval` | 发给所有连接。 |
 | `approval.resolved` | `approvalId`, `sessionId`, `outcome` | `outcome`: `allow` \| `deny` \| `expired` \| `elsewhere`（已在电脑上处理）。 |
 | `notify` | `nid`, `kind`, `sessionId`, `title`, `body`, `ts` | `kind`: `done` \| `error` \| `approval` \| `input`。发给所有连接，由 App 决定是否弹系统通知。 |
@@ -204,7 +234,7 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 | --- | --- | --- |
 | `sessions.list` | — | `sessions[]` |
 | `session.open` | `sessionId`, `limit`(默认 60) | `session`, `messages[]`(最后 `limit` 条), `total`, `approvals[]`；并订阅该会话 |
-| `session.fetch` | `sessionId`, 以及 `beforeSeq`+`limit` 或 `all:true` | `messages[]`, `total` |
+| `session.fetch` | `sessionId`, 以及 `beforeSeq`+`limit` 或 `all:true`；`agentId`(可选) | `messages[]`, `total`；带 `agentId` 时是那个子 Agent 的对话 |
 | `session.close` | `sessionId` | — |
 | `session.send` | `sessionId`, `text`, `attachments[]`(upload id), `fork`(bool，可选) | `queued`(bool)；`fork=true` 时另有 `sessionId`(新会话) |
 | `session.new` | `agent`, `cwd`, `text`, `attachments[]`, `settings`(可选) | `sessionId` |
@@ -213,7 +243,7 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 | `usage.refresh` | — | —；重新读取各助手的额度，结果以 `agents` 推送给所有连接。距上次读取不到 1 分钟时不会再读。旧版服务端返回 `bad_request` |
 | `session.interrupt` | `sessionId` | — |
 | `approval.respond` | `approvalId`, `decision`(`allow`\|`allow_always`\|`deny`), `note` | — |
-| `message.detail` | `sessionId`, `messageId` | `message`(不截断) |
+| `message.detail` | `sessionId`, `messageId`, `agentId`(可选，消息属于某个子 Agent 时) | `message`(不截断) |
 
 `session.send` 的语义：
 
