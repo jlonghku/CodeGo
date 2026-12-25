@@ -95,7 +95,7 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
     { "id": "auto", "name": "自动模式", "description": "…",
       "kind": "auto" }           // "ask" | "edits" | "plan" | "auto" | "full"（从不询问，客户端应二次确认）
   ],
-  "defaults": { "model": "", "effort": "", "mode": "default" }  // 没单独选过的会话在这台电脑上使用的设置
+  "defaults": { "model": "", "effort": "", "mode": "auto" }  // 没单独选过的会话在这台电脑上使用的设置；mode 没设过时是 auto，助手没有 auto 时是它的询问模式
 }
 ```
 
