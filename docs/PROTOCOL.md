@@ -30,7 +30,7 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 ### `GET /v1/info`（免认证）
 
 ```json
-{ "app": "codego", "v": 1, "deviceId": "…", "name": "jlong 的 MacBook", "os": "macOS 27.3", "fp": "…" }
+{ "app": "codego", "v": 1, "deviceId": "…", "name": "我的 MacBook", "os": "macOS 27.3", "fp": "…" }
 ```
 
 ### `POST /v1/pair`（免认证）
