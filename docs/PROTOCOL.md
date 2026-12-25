@@ -1,0 +1,167 @@
+# CodeGo 通信协议 v1
+
+手机 App（客户端）与电脑端 `codego` 守护进程（服务端）之间的约定。所有通信都走局域网 IP，不经过任何云端。
+
+## 1. 传输与安全
+
+- 服务端监听 `0.0.0.0:47600`（可配置），同一端口提供 **HTTPS** 与 **WSS**。
+- 证书为首次启动时生成的自签名证书。客户端不校验主机名和 CA，只校验**证书指纹**：
+  `fp` = 服务端叶子证书 DER 的 SHA-256，小写十六进制，64 字符。指纹不符必须断开。
+- "短指纹" = `fp` 前 8 位，大写，格式 `XXXX-XXXX`，用于人工比对。
+- 除 `/v1/info` 与 `/v1/pair` 外，所有请求都要带 `Authorization: Bearer <token>`。
+- mDNS/Bonjour 广播：服务类型 `_codego._tcp`，TXT 记录 `id=<deviceId>` `name=<显示名>` `fp=<fp>` `v=1`。
+
+## 2. 配对
+
+电脑端运行 `codego pair`，显示二维码、6 位配对码、短指纹与本机局域网 IP。配对码 10 分钟有效，用过即换；连续输错 5 次锁定 60 秒。
+
+二维码内容：
+
+```
+codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code>&fp=<fp>
+```
+
+三种入口：
+
+1. **扫码**：指纹来自二维码，全程已认证。
+2. **局域网发现**：NSD 发现 `_codego._tcp`，从 TXT 取 `fp`，用户输入配对码，界面展示短指纹供比对。
+3. **手动输入** IP 与端口：先以"暂不校验"方式 `GET /v1/info` 取得 `fp`，展示短指纹供比对，再输入配对码。
+
+### `GET /v1/info`（免认证）
+
+```json
+{ "app": "codego", "v": 1, "deviceId": "…", "name": "jlong 的 MacBook", "os": "macOS 27.3", "fp": "…" }
+```
+
+### `POST /v1/pair`（免认证）
+
+请求 `{ "code": "123456", "clientId": "<App 安装时生成的 UUID>", "clientName": "Pixel 9" }`
+
+- `200` `{ "token": "…", "deviceId": "…", "name": "…" }`
+- `403` `{ "error": "bad_code" }`
+- `429` `{ "error": "locked", "retryAfter": 60 }`
+
+客户端保存 `{deviceId, name, hosts[], port, token, fp}`。IP 变化时用 NSD 按 `deviceId` 重新定位。
+
+## 3. HTTP 接口（需认证）
+
+| 接口 | 说明 |
+| --- | --- |
+| `POST /v1/upload?name=<urlencoded 文件名>` | 请求体为原始字节，`Content-Type` 为文件 MIME，上限 50 MB。返回 `{ "id", "name", "mime", "size" }`，`id` 用于 `session.send` 的 `attachments`。 |
+| `GET /v1/blob/<blobId>` | 取回附件原始字节（消息里带 `blobId` 的附件）。 |
+| `GET /v1/export?sessionId=<id>&format=md\|json` | 下载完整上下文。`md` 为 Markdown 文本，`json` 为 `{ session, messages }`（消息不截断）。 |
+
+## 4. WebSocket
+
+`wss://<host>:<port>/v1/ws`，握手时带 `Authorization: Bearer <token>`。认证失败以关闭码 `4401` 断开。
+每帧是一个 JSON 对象，字段 `t` 为类型。服务端每 30 秒发 WS ping。
+
+### 4.1 数据结构
+
+**Session**
+
+```jsonc
+{
+  "id": "claude:0b1c…",          // "<agent>:<nativeId>"
+  "agent": "claude",             // "claude" | "codex" | "antigravity"
+  "nativeId": "0b1c…",
+  "title": "修复登录超时",
+  "cwd": "/Users/me/proj/app",
+  "project": "app",              // cwd 的最后一段
+  "status": "idle",              // "idle" | "running" | "waiting"(等待审批/回答) | "error"
+  "updatedAt": 1798181791289,    // 毫秒
+  "preview": "最后一条消息的摘要",
+  "origin": "vscode",            // "vscode" | "cli" | "desktop" | "codego" | "unknown"
+  "live": true,                  // 空闲时：是否正开在电脑上的某个窗口/终端里（不含守护进程自己）；运行中恒为 true
+  "driver": "none",              // "none" | "codego"(本守护进程在驱动) | "external"(电脑上的 IDE 在驱动)
+  "queued": 0                    // 已排队、尚未送达的手机指令数
+}
+```
+
+**Message**
+
+```jsonc
+{
+  "id": "…",                     // 会话内稳定；同 id 再次出现表示更新
+  "seq": 12,                     // 会话内顺序，从 0 递增
+  "ts": 1798181791289,          // 毫秒；0 表示助手没有提供时间（不要显示）
+  "role": "user",                // "user" | "assistant" | "system"
+  "kind": "text",                // "text" | "thinking" | "tool" | "notice"
+  "text": "Markdown 正文",       // kind=tool 时可省略
+  "tool": {                      // 仅 kind=tool
+    "name": "Bash",
+    "title": "npm test",         // 一行摘要
+    "input": "…",                // 命令 / diff / 参数
+    "output": "…",
+    "status": "ok",              // "running" | "ok" | "error" | "declined"
+    "truncated": false           // true 时可用 message.detail 取全文
+  },
+  "attachments": [ { "name": "a.png", "mime": "image/png", "blobId": "…" } ]  // blobId 可缺省
+}
+```
+
+列表与推送里的 `text` 截断到 100 000 字符，`tool.input`、`tool.output` 各自截断到 8000 字符。
+被截断时消息顶层的 `truncated` 与 `tool.truncated` 为 `true`，可用 `message.detail` 取全文。
+
+`attachments[].mime` 可能是通配形式（如 `image/*`）。手机上传、但助手不能直接内嵌的文件
+（非图片）在历史里同样以 `attachments` 出现，`blobId` 即上传 id。
+
+**Approval**
+
+```jsonc
+{
+  "id": "…",
+  "sessionId": "claude:0b1c…",
+  "agent": "claude",
+  "kind": "command",             // "command" | "edit" | "tool" | "question"
+  "title": "Bash",
+  "detail": "rm -rf node_modules",
+  "options": ["allow", "allow_always", "deny"],
+  "ts": 1798181791289
+}
+```
+
+### 4.2 服务端 → 客户端推送
+
+| `t` | 字段 | 说明 |
+| --- | --- | --- |
+| `hello` | `device{id,name,os}`, `agents[]`, `approvals[]`, `serverTime` | 连接成功后的第一帧。`agents[]` 每项 `{ "id", "name", "available", "version", "detail" }`。`approvals` 为当前全部待处理审批。服务刚启动、还在首次扫描会话时连上来的客户端，要等扫描结束（最多 20 秒）才会收到这一帧，所以收到 `hello` 之后再请求 `sessions.list` 拿到的就是完整列表。 |
+| `agents` | `agents[]` | 助手的可用状态在 `hello` 之后发生了变化（例如某个助手启动得特别慢）。格式同 `hello.agents`。 |
+| `session.upsert` | `session` | 会话新增或变化，发给所有连接。首次扫描期间不逐条推送。客户端应保证它与 `sessions.list` 的应答按到达顺序生效：应答之后到达的推送比应答里的列表新。 |
+| `session.remove` | `sessionId` | 会话被删除。 |
+| `msg.upsert` | `sessionId`, `message` | 只发给已 `session.open` 的连接。 |
+| `stream` | `sessionId`, `text` | 助手正在生成的临时文本（累计全文）。`text=null` 表示清除。收到同会话 assistant 的 `msg.upsert` 或状态离开 `running` 时也应清除。 |
+| `approval.request` | `approval` | 发给所有连接。 |
+| `approval.resolved` | `approvalId`, `sessionId`, `outcome` | `outcome`: `allow` \| `deny` \| `expired` \| `elsewhere`（已在电脑上处理）。 |
+| `notify` | `nid`, `kind`, `sessionId`, `title`, `body`, `ts` | `kind`: `done` \| `error` \| `approval` \| `input`。发给所有连接，由 App 决定是否弹系统通知。 |
+
+### 4.3 客户端 → 服务端请求
+
+请求带数字 `id`，服务端以 `{ "t": "res", "id", "ok": true, … }` 或
+`{ "t": "res", "id", "ok": false, "error": { "code", "message" } }` 应答。
+
+| `t` | 请求字段 | 应答字段 |
+| --- | --- | --- |
+| `sessions.list` | — | `sessions[]` |
+| `session.open` | `sessionId`, `limit`(默认 60) | `session`, `messages[]`(最后 `limit` 条), `total`, `approvals[]`；并订阅该会话 |
+| `session.fetch` | `sessionId`, 以及 `beforeSeq`+`limit` 或 `all:true` | `messages[]`, `total` |
+| `session.close` | `sessionId` | — |
+| `session.send` | `sessionId`, `text`, `attachments[]`(upload id), `fork`(bool，可选) | `queued`(bool)；`fork=true` 时另有 `sessionId`(新会话) |
+| `session.new` | `agent`, `cwd`, `text`, `attachments[]` | `sessionId` |
+| `session.interrupt` | `sessionId` | — |
+| `approval.respond` | `approvalId`, `decision`(`allow`\|`allow_always`\|`deny`), `note` | — |
+| `message.detail` | `sessionId`, `messageId` | `message`(不截断) |
+
+`session.send` 的语义：
+
+- 会话空闲：立即开始新一轮。
+- 本守护进程正在驱动的一轮进行中：作为**追加指令**送入（Codex 用 `turn/steer`，Claude 进入输入队列并在下一个工具边界生效，Antigravity 在本轮结束后发送）。
+- 电脑上的 IDE 正在驱动：排队，`queued=true`，等电脑上这一轮结束后自动发送。
+
+**会话被占用（`locked`）与分支。** Codex 同一时间只允许一个程序写入同一个会话：会话在电脑上的
+VS Code / Codex 窗口里打开着时（`live=true` 且不是本守护进程在驱动），`session.send` 返回错误码
+`locked`。此时可以带 `fork: true` 重发同一条内容：守护进程创建一个带完整上下文的分支会话并在其中
+开始这一轮，应答里的 `sessionId` 是新会话的 id，客户端应切换到它。Claude Code 与 Antigravity
+不会返回 `locked`，对它们使用 `fork` 会得到 `failed`。
+
+错误码：`unauthorized` `not_found` `agent_unavailable` `bad_request` `locked` `failed`。
