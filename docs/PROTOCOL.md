@@ -75,9 +75,32 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
   "origin": "vscode",            // "vscode" | "cli" | "desktop" | "codego" | "unknown"
   "live": true,                  // 空闲时：是否正开在电脑上的某个窗口/终端里（不含守护进程自己）；运行中恒为 true
   "driver": "none",              // "none" | "codego"(本守护进程在驱动) | "external"(电脑上的 IDE 在驱动)
-  "queued": 0                    // 已排队、尚未送达的手机指令数
+  "queued": 0,                   // 已排队、尚未送达的手机指令数
+  "settings": { "mode": "auto" },// 在手机上为这个会话选过的 model / effort / mode；没选过的字段不出现，沿用助手的默认
+  "usedModel": "Opus 5.6"        // 最近一次实际使用的模型名，未知时为空串
 }
 ```
+
+**AgentOptions**：一个助手可选的模型与权限模式，放在 `agents[].options` 里。旧版服务端没有这一项，客户端此时不显示选择器。
+
+```jsonc
+{
+  "models": [                    // 第一项的 id 为空串，表示"默认：交给助手自己决定"；读取失败时为空数组
+    { "id": "opus", "name": "Opus 5.6", "description": "…",
+      "efforts": [ { "id": "high", "name": "高" } ],   // 可选的思考强度，可能为空
+      "defaultEffort": "high",   // 可缺省：选了模型但没选强度时使用
+      "more": true }             // 可缺省：旧版模型，建议折叠
+  ],
+  "modes": [
+    { "id": "auto", "name": "自动模式", "description": "…",
+      "kind": "auto" }           // "ask" | "edits" | "plan" | "auto" | "full"（从不询问，客户端应二次确认）
+  ],
+  "defaults": { "model": "", "effort": "", "mode": "default" }  // 没单独选过的会话在这台电脑上使用的设置
+}
+```
+
+实际生效的设置 = 会话的 `settings` 逐字段覆盖 `options.defaults`；已经不在列表里的模型、模式，以及所选模型不支持的强度，都当作没有选过。
+`settings.model` 为空串与字段不出现含义不同：前者是明确选了"默认"，后者是沿用 `defaults`。
 
 **Message**
 
@@ -126,8 +149,8 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 
 | `t` | 字段 | 说明 |
 | --- | --- | --- |
-| `hello` | `device{id,name,os}`, `agents[]`, `approvals[]`, `serverTime` | 连接成功后的第一帧。`agents[]` 每项 `{ "id", "name", "available", "version", "detail" }`。`approvals` 为当前全部待处理审批。服务刚启动、还在首次扫描会话时连上来的客户端，要等扫描结束（最多 20 秒）才会收到这一帧，所以收到 `hello` 之后再请求 `sessions.list` 拿到的就是完整列表。 |
-| `agents` | `agents[]` | 助手的可用状态在 `hello` 之后发生了变化（例如某个助手启动得特别慢）。格式同 `hello.agents`。 |
+| `hello` | `device{id,name,os}`, `agents[]`, `approvals[]`, `serverTime` | 连接成功后的第一帧。`agents[]` 每项 `{ "id", "name", "available", "version", "detail", "options" }`。`approvals` 为当前全部待处理审批。服务刚启动、还在首次扫描会话时连上来的客户端，要等扫描结束（最多 20 秒）才会收到这一帧，所以收到 `hello` 之后再请求 `sessions.list` 拿到的就是完整列表。 |
+| `agents` | `agents[]` | 助手的可用状态、可选模型或默认设置在 `hello` 之后发生了变化（例如某个助手启动得特别慢，或模型列表刚刚读到）。格式同 `hello.agents`。 |
 | `session.upsert` | `session` | 会话新增或变化，发给所有连接。首次扫描期间不逐条推送。客户端应保证它与 `sessions.list` 的应答按到达顺序生效：应答之后到达的推送比应答里的列表新。 |
 | `session.remove` | `sessionId` | 会话被删除。 |
 | `msg.upsert` | `sessionId`, `message` | 只发给已 `session.open` 的连接。 |
@@ -148,7 +171,9 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 | `session.fetch` | `sessionId`, 以及 `beforeSeq`+`limit` 或 `all:true` | `messages[]`, `total` |
 | `session.close` | `sessionId` | — |
 | `session.send` | `sessionId`, `text`, `attachments[]`(upload id), `fork`(bool，可选) | `queued`(bool)；`fork=true` 时另有 `sessionId`(新会话) |
-| `session.new` | `agent`, `cwd`, `text`, `attachments[]` | `sessionId` |
+| `session.new` | `agent`, `cwd`, `text`, `attachments[]`, `settings`(可选) | `sessionId` |
+| `session.configure` | `sessionId`, `settings`(只含要改的 `model` / `effort` / `mode`) | `session`, `live`(bool)：`false` 表示正在运行的这一轮不受影响，从下一轮开始生效 |
+| `agent.configure` | `agent`, `settings`(同上) | `agents[]`；修改这个助手在这台电脑上的默认设置。`kind=full` 的模式不能设为默认，返回 `bad_request` |
 | `session.interrupt` | `sessionId` | — |
 | `approval.respond` | `approvalId`, `decision`(`allow`\|`allow_always`\|`deny`), `note` | — |
 | `message.detail` | `sessionId`, `messageId` | `message`(不截断) |
