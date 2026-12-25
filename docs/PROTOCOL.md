@@ -73,13 +73,14 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 | `POST /v1/transcribe?lang=<语言标签或 auto>` | 语音输入的后备方式：实时连接（见 4.4）用不了时，把整段录音一次性上传。请求体为一段 16 kHz 单声道 16 位 PCM 的 WAV 录音（上限 16 MB），由电脑上的 whisper.cpp 在本地转写。返回 `{ "text" }`，没有听到人声时 `text` 为空串；电脑上没有装好 whisper 时返回 503 `{ "error": "unavailable", "message" }`。 |
 | `GET /v1/blob/<blobId>` | 取回附件原始字节（消息里带 `blobId` 的附件）。 |
 | `GET /v1/export?sessionId=<id>&format=md\|json` | 下载完整上下文。`md` 为 Markdown 文本，`json` 为 `{ session, messages }`（消息不截断）。 |
-| `GET /v1/files/<list\|recent\|info\|raw>` | 只读查看会话的项目文件夹，见下。 |
+| `GET /v1/files/<list\|recent\|search\|info\|raw>` | 只读查看会话的项目文件夹，见下。 |
 
-**项目文件。** 四个接口都要带 `sessionId`，范围是这个会话的 `cwd`；`path` 相对于它。解析软链接之后落在文件夹外面的路径一律返回 403 `outside`；`cwd` 是用户主目录或其上级时返回 403 `too_wide`。
+**项目文件。** 这几个接口都要带 `sessionId`，范围是这个会话的 `cwd`；`path` 相对于它。解析软链接之后落在文件夹外面的路径一律返回 403 `outside`；`cwd` 是用户主目录或其上级时返回 403 `too_wide`。
 出错时返回 `{ "error", "message" }`，`message` 可以直接显示；404 而没有 `message` 说明电脑端版本太旧，没有这组接口。
 
 - `list?path=&offset=0&limit=200&sort=name|time&hidden=0|1`：一层文件夹，文件夹在前。返回 `{ path, entries[], total, hidden }`，`hidden` 是没有列出的隐藏文件和依赖文件夹（`node_modules` 等）的个数。`limit` 上限 500。
 - `recent?limit=60`：整个项目里最近修改的文件，新的在前，不含隐藏文件、依赖和构建产物。返回 `{ entries[], partial }`；最多找 4 秒，没找完时 `partial` 为 `true`。
+- `search?q=&limit=60`：路径里包含 `q` 中每个词（空格分隔，不分大小写）的文件，文件名就匹配的在前，其次新的在前。返回格式和范围同 `recent`。0.3.9 及更早的电脑端没有这个接口。
 - `info?path=`：查一个文件。`path` 可以是助手回复里的写法：绝对路径、`file://` 链接、百分号编码、带行号（`a.ts:12`、`a.ts#L12`），或者只有文件名（取项目里最近修改的同名文件）。返回一个 entry，另有 `mime`、`kind`（`image` | `markdown` | `table` | `text` | `other`）和可缺省的 `line`。
 - `raw?path=`：文件的原始字节，支持单段 `Range`。
 
