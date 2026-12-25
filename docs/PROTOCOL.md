@@ -48,7 +48,7 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 | 接口 | 说明 |
 | --- | --- |
 | `POST /v1/upload?name=<urlencoded 文件名>` | 请求体为原始字节，`Content-Type` 为文件 MIME，上限 50 MB。返回 `{ "id", "name", "mime", "size" }`，`id` 用于 `session.send` 的 `attachments`。 |
-| `POST /v1/transcribe?lang=<语言标签或 auto>` | 语音输入。请求体为一段 16 kHz 单声道 16 位 PCM 的 WAV 录音（上限 16 MB），由电脑上的 whisper.cpp 在本地转写。返回 `{ "text" }`，没有听到人声时 `text` 为空串；电脑上没有装好 whisper 时返回 503 `{ "error": "unavailable", "message" }`。 |
+| `POST /v1/transcribe?lang=<语言标签或 auto>` | 语音输入的后备方式：实时连接（见 4.4）用不了时，把整段录音一次性上传。请求体为一段 16 kHz 单声道 16 位 PCM 的 WAV 录音（上限 16 MB），由电脑上的 whisper.cpp 在本地转写。返回 `{ "text" }`，没有听到人声时 `text` 为空串；电脑上没有装好 whisper 时返回 503 `{ "error": "unavailable", "message" }`。 |
 | `GET /v1/blob/<blobId>` | 取回附件原始字节（消息里带 `blobId` 的附件）。 |
 | `GET /v1/export?sessionId=<id>&format=md\|json` | 下载完整上下文。`md` 为 Markdown 文本，`json` 为 `{ session, messages }`（消息不截断）。 |
 
@@ -189,5 +189,26 @@ VS Code / Codex 窗口里打开着时（`live=true` 且不是本守护进程在�
 `locked`。此时可以带 `fork: true` 重发同一条内容：守护进程创建一个带完整上下文的分支会话并在其中
 开始这一轮，应答里的 `sessionId` 是新会话的 id，客户端应切换到它。Claude Code 与 Antigravity
 不会返回 `locked`，对它们使用 `fork` 会得到 `failed`。
+
+### 4.4 实时语音输入
+
+`wss://<host>:<port>/v1/voice?lang=<语言标签或 auto>&sessionId=<会话 id，可选>`，认证方式与 `/v1/ws` 相同。
+一条连接对应一次录音，由电脑上的 whisper.cpp 在本地识别。带上 `sessionId` 时，电脑会从这个会话里取项目名、分支名、文件名等专有名词来提高准确率。
+
+客户端发送：
+
+- 二进制帧：16 kHz 单声道 16 位小端 PCM，边录边发，每帧长度随意。连接建立后即可发送，不必等 `ready`。
+- 文本帧 `{ "t": "stop" }`：录音结束，请求定稿。直接断开连接表示放弃。
+
+服务端发送：
+
+| `t` | 字段 | 说明 |
+| --- | --- | --- |
+| `ready` | — | 模型已加载。 |
+| `partial` | `text`, `stable` | 到目前为止的全文（不是增量）。前 `stable` 个字符（UTF-16 单位）基本确定，其余还可能变；之前的文字也可能被更准的结果整体替换。 |
+| `final` | `text` | 定稿，没有人声时为空串。随后服务端关闭连接。 |
+| `error` | `code`, `message` | `unavailable`：电脑上没有装好 whisper；`failed`：识别出错，可改用 `/v1/transcribe`。随后关闭连接。 |
+
+20 秒收不到录音时服务端断开连接；录满 10 分钟时视同收到 `stop`。不支持本接口的旧版守护进程会直接断开，客户端应改用 `/v1/transcribe`。
 
 错误码：`unauthorized` `not_found` `agent_unavailable` `bad_request` `locked` `failed`。
