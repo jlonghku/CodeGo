@@ -127,6 +127,7 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
       "more": true }             // 可缺省：不常用的模型，建议折叠
   ],
   "moreLabel": "其他模型",       // 可缺省：折叠起来的那些模型的统称，缺省为「旧版模型」
+  "keepsEffort": true,           // 可缺省，缺省为 true：没选过强度的会话沿用它上次的强度；false 时用会话所用模型的 defaultEffort
   "modes": [
     { "id": "auto", "name": "自动模式", "description": "…",
       "kind": "auto" }           // "ask" | "edits" | "plan" | "auto" | "full"（从不询问，客户端应二次确认）
