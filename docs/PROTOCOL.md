@@ -48,6 +48,7 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 | 接口 | 说明 |
 | --- | --- |
 | `POST /v1/upload?name=<urlencoded 文件名>` | 请求体为原始字节，`Content-Type` 为文件 MIME，上限 50 MB。返回 `{ "id", "name", "mime", "size" }`，`id` 用于 `session.send` 的 `attachments`。 |
+| `POST /v1/transcribe?lang=<语言标签或 auto>` | 语音输入。请求体为一段 16 kHz 单声道 16 位 PCM 的 WAV 录音（上限 16 MB），由电脑上的 whisper.cpp 在本地转写。返回 `{ "text" }`，没有听到人声时 `text` 为空串；电脑上没有装好 whisper 时返回 503 `{ "error": "unavailable", "message" }`。 |
 | `GET /v1/blob/<blobId>` | 取回附件原始字节（消息里带 `blobId` 的附件）。 |
 | `GET /v1/export?sessionId=<id>&format=md\|json` | 下载完整上下文。`md` 为 Markdown 文本，`json` 为 `{ session, messages }`（消息不截断）。 |
 
