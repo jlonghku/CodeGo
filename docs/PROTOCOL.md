@@ -245,6 +245,7 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 | `agent.configure` | `agent`, `settings`(同上) | `agents[]`；修改这个助手在这台电脑上的默认设置。`kind=full` 的模式不能设为默认，返回 `bad_request` |
 | `usage.refresh` | — | —；重新读取各助手的额度，结果以 `agents` 推送给所有连接。距上次读取不到 1 分钟时不会再读。旧版服务端返回 `bad_request` |
 | `session.interrupt` | `sessionId` | — |
+| `sessions.delete` | `sessionIds[]` | `deleted[]`(会话 id), `kept[]`；见下。旧版服务端返回 `bad_request` |
 | `approval.respond` | `approvalId`, `decision`(`allow`\|`allow_always`\|`deny`), `note` | — |
 | `message.detail` | `sessionId`, `messageId`, `agentId`(可选，消息属于某个子 Agent 时) | `message`(不截断) |
 
@@ -253,6 +254,11 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 - 会话空闲：立即开始新一轮。
 - 本守护进程正在驱动的一轮进行中：作为**追加指令**送入（Codex 用 `turn/steer`，Claude 进入输入队列并在下一个工具边界生效，Antigravity 在本轮结束后发送）。
 - 电脑上的 IDE 正在驱动：排队，`queued=true`，等电脑上这一轮结束后自动发送。
+
+**删除（`sessions.delete`）。** 一次可以删多个，能删的都删掉，每删一个就向所有连接推送 `session.remove`。没有删的列在 `kept` 里，每项为
+`{ "sessionId", "code", "message" }`，`code` 为 `running`（正在运行）、`open`（正开在电脑上的窗口或终端里）或 `failed`（出错，`message` 是原因）。
+已经不存在的会话算作删除成功。项目没有单独的删除：把它的会话全部删掉，它就从列表里消失，项目文件夹不受影响。
+助手自己的记录一起移走，但都能在电脑上找回：Claude Code 和 Antigravity 的放进废纸篓里的「CodeGo 删除的会话 …」文件夹，里面写明了原来的位置；Codex 的用它自己的归档功能移走。
 
 **会话被占用（`locked`）与分支。** Codex 同一时间只允许一个程序写入同一个会话：会话在电脑上的
 VS Code / Codex 窗口里打开着时（`live=true` 且不是本守护进程在驱动），`session.send` 返回错误码
