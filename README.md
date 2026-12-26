@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/jlonghku/CodeGo/main/install.sh | b
 
 1. 下载 [codego-vscode.vsix](https://github.com/jlonghku/CodeGo/releases/latest/download/codego-vscode.vsix)。
 2. 在 VS Code 的扩展面板右上角「…」里选「从 VSIX 安装…」，选中下载的文件。
-3. 点状态栏里的「CodeGo」：可以安装并启动、配对手机、查看状态、设置中转、启动、停止、重启、设置登录时自动启动。
+3. 点状态栏里的「CodeGo」：可以安装并启动、配对手机、查看状态、设置中转、启动、停止、重启。装好后默认会在登录电脑时自动启动，可以在同一个菜单里关闭。
 
 不在同一个局域网时也想连接，需要一个中转地址（`codego-relay://…`）：在菜单里选「中转」，粘贴进去按回车，能连上才会启用。
 
