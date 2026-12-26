@@ -280,6 +280,30 @@ VS Code / Codex 窗口里打开着时（`live=true` 且不是本守护进程在�
 
 20 秒收不到录音时服务端断开连接；录满 10 分钟时视同收到 `stop`。不支持本接口的旧版守护进程会直接断开，客户端应改用 `/v1/transcribe`。
 
+### 4.5 语音通话
+
+`wss://<host>:<port>/v1/call?agent=<助手>&model=<模型 id，空为最快的>&lang=<语言标签或 auto>&voice=<phone|computer>&sessionId=<会话 id，可选>`，认证方式与 `/v1/ws` 相同。一条连接就是一通电话，断开即挂断。断句、识别、提问和把回答切成句子都在电脑上完成。
+
+客户端发送：
+
+- 二进制帧：16 kHz 单声道 16 位小端 PCM。从接通起一直发，只在念回答时停。
+- `{ "t": "listen" }`：回答念完了，或用户打断了它，轮到用户说话。
+- `{ "t": "model", "agent", "model" }`：换模型接着聊。
+
+服务端发送：
+
+| `t` | 字段 | 说明 |
+| --- | --- | --- |
+| `model` | `agent`, `model`, `name` | 接电话的模型。 |
+| `ready` | — | 识别模型已加载。 |
+| `heard` | `text`, `done` | 到目前为止听到的话。`done=true` 表示用户停下来了，正在想怎么回答；在第一个 `say` 之前用户接着说，会再来 `heard`，前后合成一句重新回答。 |
+| `say` | `text`，可选 `rate`, `bytes` | 要念出来的一句话。`voice=computer` 时带后两项，紧跟着的二进制帧就是这句话的声音（16 位单声道 PCM）。 |
+| `done` | — | 这次回答说完了。客户端念完后发 `listen`。 |
+| `listening` | — | 对 `listen` 的确认。发出 `listen` 之后、收到它之前的 `heard`、`say`、`done` 属于上一次回答，应丢弃。 |
+| `end` | `message` | 通话结束的原因，随后关闭连接。 |
+
+接通后助手会先打一声招呼（一次普通的回答）。3 分钟没有人说话时服务端挂断。不支持本接口的旧版守护进程会直接断开。
+
 错误码：`unauthorized` `not_found` `agent_unavailable` `bad_request` `locked` `failed`。
 
 ## 5. 中转

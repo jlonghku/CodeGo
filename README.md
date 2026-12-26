@@ -29,7 +29,7 @@ curl -fsSL https://raw.githubusercontent.com/jlonghku/CodeGo/main/install.sh | b
 | 查看运行状态 | `codego status` |
 | 更新到最新版本 | `codego update`（重新运行安装命令也可以） |
 | 不设置自动启动 | 安装命令末尾的 `bash` 换成 `bash -s -- --no-service`，之后用 `codego start` 手动启动 |
-| 同时装好语音输入 | 末尾换成 `bash -s -- --with-voice`（需要 Homebrew，模型约 580 MB） |
+| 同时装好语音输入和语音通话 | 末尾换成 `bash -s -- --with-voice`（需要 Homebrew，模型约 580 MB） |
 | 卸载，保留设置和配对 | 末尾换成 `bash -s -- --uninstall` |
 | 卸载并删除设置和配对 | 末尾换成 `bash -s -- --uninstall --purge` |
 
