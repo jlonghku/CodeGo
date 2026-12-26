@@ -10,6 +10,7 @@
 #   --uninstall    卸载程序、codego 命令和登录服务；保留设置和配对
 #   --purge        与 --uninstall 一起用：设置、配对、上传的文件和语音模型也删掉
 #
+# 在 Mac 上会自带一份 Node.js，只给 CodeGo 用，不需要先装，也不影响电脑上已有的。
 # 不使用 sudo，只写这几处：~/.codego、~/.local/bin/codego、~/Library/LaunchAgents。
 # CodeGo 启动后，还会在 VS Code 的用户设置里加上 chatgpt.cliExecutable（装有 Codex 插件时），
 # 在 ~/.claude/settings.json 里加上审批钩子（装有 Claude Code 时）。
@@ -33,14 +34,58 @@ step() { printf '\n▸ %s\n' "$*"; }
 die() { printf '\n✗ %s\n' "$*" >&2; exit 1; }
 quoted() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
+# download 选项… 网址。自己重试，不用 curl 的 --retry：macOS 自带的 curl 8.14 加了它之后，遇到 404 也返回成功
+download() {
+  local try
+  for try in 1 2 3; do
+    [ "$try" = 1 ] || sleep 2
+    curl -fL --connect-timeout 20 "$@" </dev/null && return 0
+  done
+  return 1
+}
+
 # ---- Node.js -------------------------------------------------------------
 
 NODE=
+# macOS 按签名和位置记住「允许访问文件夹」的回答。Homebrew 的 Node.js 每更新一次两样都会变，就要重新允许一遍；
+# 官网的有开发者签名，放在固定的位置，更新之后仍然有效。所以在 Mac 上自带一份官网的。
+NODE_VERSION=26.15.1
+NODE_SUM_ARM64=61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515
+NODE_SUM_X64=e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32
+NODE_URL="${CODEGO_NODE_URL:-https://nodejs.org/dist/v$NODE_VERSION}"
+NODE_WORK=
+
+own_node() {
+  local dir="$DATA/node" name sum bar=-sS
+  [ "$("$dir/bin/node" -v </dev/null 2>/dev/null || true)" != "v$NODE_VERSION" ] || return 0
+  if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ]; then
+    name="node-v$NODE_VERSION-darwin-arm64" sum="$NODE_SUM_ARM64"
+  else
+    name="node-v$NODE_VERSION-darwin-x64" sum="$NODE_SUM_X64"
+  fi
+  step "下载 Node.js ${NODE_VERSION}（约 60 MB，只给 CodeGo 用）"
+  [ ! -t 2 ] || bar=--progress-bar
+  mkdir -p "$DATA"
+  chmod 700 "$DATA"
+  NODE_WORK="$(mktemp -d "$DATA/.node.XXXXXX")"
+  trap 'rm -rf "${NODE_WORK:?}"' EXIT
+  if download "$bar" -o "$NODE_WORK/node.tar.gz" "$NODE_URL/$name.tar.gz" &&
+     [ "$(shasum -a 256 "$NODE_WORK/node.tar.gz" | cut -d' ' -f1)" = "$sum" ] &&
+     tar -xzf "$NODE_WORK/node.tar.gz" -C "$NODE_WORK" "$name/bin" "$name/lib" "$name/LICENSE" </dev/null &&
+     [ "$("$NODE_WORK/$name/bin/node" -v </dev/null 2>/dev/null)" = "v$NODE_VERSION" ]; then
+    rm -rf "$dir"
+    mv "$NODE_WORK/$name" "$dir"
+  else
+    say "没有下载成功，这次改用电脑上已有的 Node.js。以后更新它时，macOS 可能会再问一次权限。"
+  fi
+  rm -rf "$NODE_WORK"
+}
+
 # find_node 22.18 → 把找到的第一个够新的 node 放进 NODE
 find_node() {
   local file dirs
   IFS=: read -r -a dirs <<<"$PATH"
-  for file in "${dirs[@]/%//node}" /opt/homebrew/bin/node /usr/local/bin/node \
+  for file in "$DATA/node/bin/node" "${dirs[@]/%//node}" /opt/homebrew/bin/node /usr/local/bin/node \
               /opt/homebrew/opt/node@*/bin/node /usr/local/opt/node@*/bin/node \
               "$HOME"/.nvm/versions/node/*/bin/node "$HOME/.volta/bin/node"; do
     [ -x "$file" ] || continue
@@ -77,16 +122,6 @@ need_node() {
 }
 
 # ---- 下载 ----------------------------------------------------------------
-
-# download 选项… 网址。自己重试，不用 curl 的 --retry：macOS 自带的 curl 8.14 加了它之后，遇到 404 也返回成功
-download() {
-  local try
-  for try in 1 2 3; do
-    [ "$try" = 1 ] || sleep 2
-    curl -fL --connect-timeout 20 "$@" </dev/null && return 0
-  done
-  return 1
-}
 
 fetch() {
   case "$PACKAGE" in
@@ -254,7 +289,7 @@ uninstall() {
     fi
   fi
   if grep -qF "$MARK" "$command" 2>/dev/null; then rm -f "$command"; fi
-  rm -rf "${DATA:?}/app"
+  rm -rf "${DATA:?}/app" "${DATA:?}/node"
   say "已移除程序和 codego 命令。"
 
   # VS Code 里的 Codex 可能仍经由 bin/codex-bridge 启动：它不依赖 CodeGo 也能用，但删掉它 Codex 就打不开了
@@ -322,6 +357,7 @@ main() {
 
   if [ "$UNINSTALL" = 1 ]; then uninstall; return 0; fi
 
+  [ "$(uname -s)" != Darwin ] || own_node
   need_node 22.18
   install_app
 
