@@ -6,12 +6,13 @@
 # 带选项时：curl -fsSL …/install.sh | bash -s -- --with-voice
 #
 #   --no-service   只安装，不设置登录时自动启动
-#   --with-voice   同时装好语音输入（Homebrew 的 whisper-cpp 和约 580 MB 的模型）
+#   --with-voice   同时装好语音识别（约 170 MB）；不带时，第一次用语音会自动下载
 #   --uninstall    卸载程序、codego 命令和登录服务；保留设置和配对
 #   --purge        与 --uninstall 一起用：设置、配对、上传的文件和语音模型也删掉
 #
 # 不使用 sudo，只写这几处：~/.codego、~/.local/bin/codego、~/Library/LaunchAgents。
-# CodeGo 第一次启动时，还会在 VS Code 的用户设置里加上 chatgpt.cliExecutable（装有 Codex 插件时）。
+# CodeGo 启动后，还会在 VS Code 的用户设置里加上 chatgpt.cliExecutable（装有 Codex 插件时），
+# 在 ~/.claude/settings.json 里加上审批钩子（装有 Claude Code 时）。
 #
 # 可以用环境变量改变位置：
 #   CODEGO_HOME      数据和程序的文件夹（默认 ~/.codego）
@@ -22,8 +23,6 @@ set -euo pipefail
 DATA="${CODEGO_HOME:-${HOME:?}/.codego}"
 BIN_DIR="${CODEGO_BIN_DIR:-$HOME/.local/bin}"
 PACKAGE="${CODEGO_PACKAGE:-https://github.com/jlonghku/CodeGo/releases/latest/download}"
-MODEL=ggml-large-v3-turbo-q5_0.bin
-MODEL_URL="${CODEGO_MODEL_URL:-https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$MODEL}"
 LAUNCHCTL="${CODEGO_LAUNCHCTL:-/bin/launchctl}"
 PLIST="$HOME/Library/LaunchAgents/dev.codego.daemon.plist"
 MARK="# CodeGo command, made by install.sh"
@@ -210,23 +209,9 @@ install_command() {
 }
 
 install_voice() {
-  local file="$DATA/models/$MODEL"
-  step "语音输入"
-  if [ "$(uname -s)" != Darwin ]; then
-    die "语音输入的自动安装只支持 macOS。请自己装好 whisper.cpp 的 whisper-server，并把 $MODEL 放到 $DATA/models/。"
-  fi
-  if ! command -v whisper-server >/dev/null && [ ! -x /opt/homebrew/bin/whisper-server ] && [ ! -x /usr/local/bin/whisper-server ]; then
-    find_brew || die "CodeGo 已经装好，但语音输入需要 Homebrew。先安装它（https://brew.sh/），再重新运行：$RERUN -s -- --with-voice"
-    "$BREW" install whisper-cpp </dev/null || die "Homebrew 没有装上 whisper-cpp，请处理上面的问题后重试。"
-  fi
-  if [ ! -s "$file" ]; then
-    mkdir -p "$DATA/models"
-    say "下载语音模型（约 580 MB）…"
-    # 断了可以接着下
-    download --progress-bar -C - -o "$file.part" "$MODEL_URL" || die "语音模型没有下载完。重新运行同样的命令会接着下载。"
-    mv "$file.part" "$file"
-  fi
-  say "语音输入已就绪。"
+  step "语音识别"
+  # 没装好也不影响其他功能：第一次用语音时，守护进程会再下载
+  "$LAUNCHER" voice install </dev/null || say "语音识别没有装好，第一次用语音输入时会自动重试。"
 }
 
 # ---- 卸载 ----------------------------------------------------------------
@@ -247,8 +232,20 @@ uninstall() {
     # Claude Code 里登记过的审批钩子指向这一份 CodeGo，留着只会报错
     secret="$(sed -n 's/.*"hookSecret": *"\([0-9a-f]*\)".*/\1/p' "$DATA/config.json" 2>/dev/null || true)"
     if [ -n "$secret" ] && grep -qF "$secret" "$claude" 2>/dev/null; then
-      CODEGO_HOME="$DATA" "$LAUNCHER" hooks uninstall </dev/null >/dev/null || say "⚠️  没能移除 $claude 里的审批钩子。"
+      if CODEGO_HOME="$DATA" "$LAUNCHER" hooks uninstall </dev/null >/dev/null; then
+        rm -f "$DATA/claude-hook.json" # 是卸载带走的，不是用户不要：重新安装后照常加上
+      else
+        say "⚠️  没能移除 $claude 里的审批钩子。"
+      fi
     fi
+    # VS Code 里的 Claude 经由 bin/claude-relay 启动时先改回去，否则删掉它之后 Claude 打不开
+    for file in "$HOME/Library/Application Support"/{Code,Code\ -\ Insiders,Cursor}/User/settings.json \
+                "${XDG_CONFIG_HOME:-$HOME/.config}"/{Code,Code\ -\ Insiders,Cursor}/User/settings.json; do
+      if grep -qF "$DATA/bin/claude-relay" "$file" 2>/dev/null; then
+        CODEGO_HOME="$DATA" "$LAUNCHER" claude-window off </dev/null || say "⚠️  没能移除 $file 里的 claudeCode.claudeProcessWrapper，请手动删掉那一行。"
+        break
+      fi
+    done
     if grep -qF "$LAUNCHER" "$icon/Contents/MacOS/codego-pair" 2>/dev/null; then
       "$LAUNCHER" icon uninstall </dev/null >/dev/null || say "⚠️  没能移除 $icon"
     fi
@@ -268,7 +265,7 @@ uninstall() {
   done
   if [ "$PURGE" = 1 ]; then
     # 只删 CodeGo 自己写的文件，文件夹里别的东西不动
-    for file in config.json settings.json pairing.json codex-vscode.json daemon.log tls uploads models bridges; do
+    for file in config.json settings.json pairing.json codex-vscode.json claude-hook.json phone-turns.json daemon.log tls uploads models voice bridges claude call; do
       rm -rf "${DATA:?}/${file:?}"
     done
     if [ -z "$bridge" ]; then

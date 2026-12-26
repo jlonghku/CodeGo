@@ -17,10 +17,12 @@
 curl -fsSL https://raw.githubusercontent.com/jlonghku/CodeGo/main/install.sh | bash
 ```
 
-它会下载最新版本并核对校验值，装好依赖，设置成登录时自动启动，最后在终端里显示配对二维码：在手机 App 里点「添加电脑」，扫一下就连上了。整个过程不需要 sudo，也不用手动改 VS Code 的设置（装有 Codex 插件时，CodeGo 第一次启动会自动在用户设置里加上 `chatgpt.cliExecutable`）。
+它会下载最新版本并核对校验值，装好依赖，设置成登录时自动启动，最后在终端里显示配对二维码：在手机 App 里点「添加电脑」，扫一下就连上了。整个过程不需要 sudo，也不用手动改 VS Code 的设置：装有 Codex 插件时，CodeGo 会自动在用户设置里加上 `chatgpt.cliExecutable`；装有 Claude Code 时，会在 `~/.claude/settings.json` 里加上审批钩子，让电脑上的权限确认也出现在手机上（不需要的话运行 `codego hooks uninstall`）。
+
+CodeGo 和这些助手谁先装都可以：后装的助手，CodeGo 会在半分钟左右自己发现。Codex 插件是在 VS Code 开着时装的话，发现之后重新载入一次窗口。
 
 - 需要 Node.js 22.18 或更高。没有的话，装了 [Homebrew](https://brew.sh/) 的电脑会自动装上；没有 Homebrew 时会提示你先从 [nodejs.org](https://nodejs.org/) 安装，再运行一次上面的命令。
-- 如果 macOS 弹出「node 想访问…中的文件」，请点允许，否则助手读不到放在「文稿」「桌面」或网盘里的项目。
+- macOS 可能在电脑上弹出「node 想访问…中的文件」，请点允许，否则助手读不到放在「文稿」「桌面」或网盘里的项目。最近 30 天用过的项目在这些地方时，装好后马上就会问；点错了可以在「系统设置 → 隐私与安全性 → 文件与文件夹」里改。
 - 如果提示 `codego` 命令不在 PATH 里，照着它给出的那一行运行一次即可。
 
 | 想做的事 | 命令 |
@@ -29,7 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/jlonghku/CodeGo/main/install.sh | b
 | 查看运行状态 | `codego status` |
 | 更新到最新版本 | `codego update`（重新运行安装命令也可以） |
 | 不设置自动启动 | 安装命令末尾的 `bash` 换成 `bash -s -- --no-service`，之后用 `codego start` 手动启动 |
-| 同时装好语音输入和语音通话 | 末尾换成 `bash -s -- --with-voice`（需要 Homebrew，模型约 580 MB） |
+| 提前装好语音输入和语音通话 | 末尾换成 `bash -s -- --with-voice`（约 170 MB；不装的话，第一次用语音时自动下载） |
 | 卸载，保留设置和配对 | 末尾换成 `bash -s -- --uninstall` |
 | 卸载并删除设置和配对 | 末尾换成 `bash -s -- --uninstall --purge` |
 

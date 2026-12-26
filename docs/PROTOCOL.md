@@ -70,7 +70,7 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 | 接口 | 说明 |
 | --- | --- |
 | `POST /v1/upload?name=<urlencoded 文件名>` | 请求体为原始字节，`Content-Type` 为文件 MIME，上限 50 MB。返回 `{ "id", "name", "mime", "size" }`，`id` 用于 `session.send` 的 `attachments`。 |
-| `POST /v1/transcribe?lang=<语言标签或 auto>` | 语音输入的后备方式：实时连接（见 4.4）用不了时，把整段录音一次性上传。请求体为一段 16 kHz 单声道 16 位 PCM 的 WAV 录音（上限 16 MB），由电脑上的 whisper.cpp 在本地转写。返回 `{ "text" }`，没有听到人声时 `text` 为空串；电脑上没有装好 whisper 时返回 503 `{ "error": "unavailable", "message" }`。 |
+| `POST /v1/transcribe?lang=<语言标签或 auto>` | 语音输入的后备方式：实时连接（见 4.4）用不了时，把整段录音一次性上传。请求体为一段 16 kHz 单声道 16 位 PCM 的 WAV 录音（上限 16 MB），由电脑在本地转写。返回 `{ "text" }`，没有听到人声时 `text` 为空串；电脑上没有语音识别时返回 503 `{ "error": "unavailable", "message" }`。 |
 | `GET /v1/blob/<blobId>` | 取回附件原始字节（消息里带 `blobId` 的附件）。 |
 | `GET /v1/export?sessionId=<id>&format=md\|json` | 下载完整上下文。`md` 为 Markdown 文本，`json` 为 `{ session, messages }`（消息不截断）。 |
 | `GET /v1/files/<list\|recent\|search\|info\|raw>` | 只读查看会话的项目文件夹，见下。 |
@@ -263,7 +263,7 @@ VS Code / Codex 窗口里打开着时（`live=true` 且不是本守护进程在�
 ### 4.4 实时语音输入
 
 `wss://<host>:<port>/v1/voice?lang=<语言标签或 auto>&sessionId=<会话 id，可选>`，认证方式与 `/v1/ws` 相同。
-一条连接对应一次录音，由电脑上的 whisper.cpp 在本地识别。带上 `sessionId` 时，电脑会从这个会话里取项目名、分支名、文件名等专有名词来提高准确率，并在定稿前请这个会话的助手里最快的模型指出听错的词；不带时用最近用过的助手。
+一条连接对应一次录音，由电脑在本地识别。带上 `sessionId` 时，电脑会从这个会话里取项目名、分支名、文件名等专有名词来提高准确率，并在说话停顿时和定稿之后，请这个会话的助手里最快的模型指出听错的词；不带时用最近用过的助手。
 
 客户端发送：
 
@@ -276,8 +276,9 @@ VS Code / Codex 窗口里打开着时（`live=true` 且不是本守护进程在�
 | --- | --- | --- |
 | `ready` | — | 模型已加载。 |
 | `partial` | `text`, `stable` | 到目前为止的全文（不是增量）。前 `stable` 个字符（UTF-16 单位）基本确定，其余还可能变；之前的文字也可能被更准的结果整体替换。 |
-| `final` | `text` | 定稿，没有人声时为空串。`stop` 之后先来一条 `partial`（识别结果），改完听错的词再来 `final`，中间最多隔 5 秒左右。随后服务端关闭连接。 |
-| `error` | `code`, `message` | `unavailable`：电脑上没有装好 whisper；`failed`：识别出错，可改用 `/v1/transcribe`。随后关闭连接。 |
+| `final` | `text` | 定稿，没有人声时为空串。不等听错的词检查完。之后可能还有一条 `fix`，所以由服务端关闭连接；客户端不需要改正时可以先断开。 |
+| `fix` | `text` | 定稿之后又找到了听错的词：改好的全文，最多一条，一般在一两秒内。客户端只应替换用户没有动过的定稿。旧版客户端收到 `final` 就断开，不受影响。 |
+| `error` | `code`, `message` | `unavailable`：电脑上还没有语音识别（第一次使用时会自动开始下载，`message` 里有说明）；`failed`：识别出错，可改用 `/v1/transcribe`。随后关闭连接。 |
 
 20 秒收不到录音时服务端断开连接；录满 10 分钟时视同收到 `stop`。不支持本接口的旧版守护进程会直接断开，客户端应改用 `/v1/transcribe`。
 
