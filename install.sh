@@ -85,6 +85,9 @@ own_node() {
      [ "$(shasum -a 256 "$NODE_WORK/node.tar.gz" | cut -d' ' -f1)" = "$sum" ] &&
      tar -xzf "$NODE_WORK/node.tar.gz" -C "$NODE_WORK" "$name/bin" "$name/lib" "$name/LICENSE" </dev/null &&
      [ "$("$NODE_WORK/$name/bin/node" -v </dev/null 2>/dev/null)" = "v$NODE_VERSION" ]; then
+    # macOS 的询问里写的是程序的文件名：叫 CodeGo，才看得出是谁在问。签名在文件里面，改名不影响
+    mv "$NODE_WORK/$name/bin/node" "$NODE_WORK/$name/bin/CodeGo"
+    ln -s CodeGo "$NODE_WORK/$name/bin/node"
     rm -rf "$dir"
     mv "$NODE_WORK/$name" "$dir"
     CHANGED=1
