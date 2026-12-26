@@ -55,9 +55,21 @@ NODE_SUM_X64=e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32
 NODE_URL="${CODEGO_NODE_URL:-https://nodejs.org/dist/v$NODE_VERSION}"
 NODE_WORK=
 
+# 键盘和鼠标两分钟没有动过
+nobody_here() {
+  local idle
+  idle="$(ioreg -c IOHIDSystem 2>/dev/null | sed -n 's/.*"HIDIdleTime" = //p' | tail -1)"
+  [[ "$idle" =~ ^[0-9]+$ ]] && [ "$idle" -gt 120000000000 ]
+}
+
 own_node() {
   local dir="$DATA/node" name sum bar=-sS
   [ "$("$dir/bin/node" -v </dev/null 2>/dev/null || true)" != "v$NODE_VERSION" ] || return 0
+  # 第一次换过来时 macOS 会当成新程序重新询问，没有人点「允许」，手机上就读不到项目
+  if [ ! -e "$dir" ] && [ -L "$APPS/current" ] && nobody_here; then
+    say "现在没有人在电脑前，先沿用原来的 Node.js。回到电脑前运行一次 codego update，就会换成自带的，再把 macOS 的询问都点「允许」。"
+    return 0
+  fi
   if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ]; then
     name="node-v$NODE_VERSION-darwin-arm64" sum="$NODE_SUM_ARM64"
   else
@@ -75,6 +87,7 @@ own_node() {
      [ "$("$NODE_WORK/$name/bin/node" -v </dev/null 2>/dev/null)" = "v$NODE_VERSION" ]; then
     rm -rf "$dir"
     mv "$NODE_WORK/$name" "$dir"
+    CHANGED=1
   else
     say "没有下载成功，这次改用电脑上已有的 Node.js。以后更新它时，macOS 可能会再问一次权限。"
   fi
