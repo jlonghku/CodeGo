@@ -7,7 +7,7 @@
 - Android 安装包：在 [Releases](https://github.com/jlonghku/CodeGo/releases/latest) 下载最新的 `CodeGo-x.y.z.apk`，需要 Android 8.0 及以上。装好之后，App 会自己检查并提示新版本。
 - 本仓库里的 [dist/CodeGo.apk](dist/CodeGo.apk) 是同一个安装包的最新版本。
 
-- 电脑端用一条命令安装，见下一节。
+- 电脑端用一条命令安装，也可以用 VS Code 插件安装，见下面两节。
 
 ## 安装电脑端
 
@@ -34,6 +34,18 @@ curl -fsSL https://raw.githubusercontent.com/jlonghku/CodeGo/main/install.sh | b
 | 卸载并删除设置和配对 | 末尾换成 `bash -s -- --uninstall --purge` |
 
 程序装在 `~/.codego`，命令在 `~/.local/bin/codego`。更新和卸载会中断手机上正在进行的任务。
+
+## 用 VS Code 插件安装和设置
+
+不想用终端的话，可以装这个插件：它会装好同一个电脑端，并在状态栏里提供一个控制菜单。电脑端已经装好、正在运行的，插件会直接使用它，不会再装一份。
+
+1. 下载 [codego-vscode.vsix](https://github.com/jlonghku/CodeGo/releases/latest/download/codego-vscode.vsix)。
+2. 在 VS Code 的扩展面板右上角「…」里选「从 VSIX 安装…」，选中下载的文件。
+3. 点状态栏里的「CodeGo」：可以安装并启动、配对手机、查看状态、设置中转、启动、停止、重启、设置登录时自动启动。
+
+不在同一个局域网时也想连接，需要一个中转地址（`codego-relay://…`）：在菜单里选「中转」，粘贴进去按回车，能连上才会启用。
+
+插件不会自动更新，新版本请重新下载安装。支持 macOS，暂不支持 Windows。
 
 ## 使用条件
 
