@@ -109,6 +109,7 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
   "origin": "vscode",            // "vscode" | "cli" | "desktop" | "codego" | "unknown"
   "live": true,                  // 空闲时：是否正开在电脑上的某个窗口/终端里（不含守护进程自己）；运行中恒为 true
   "driver": "none",              // "none" | "codego"(本守护进程在驱动) | "external"(电脑上的 IDE 在驱动)
+  "fromPhone": false,            // 上一轮（或正在进行的这一轮）是否由手机发起；客户端只把手机发起的算作未读，电脑上做的默认已看过。旧版服务端没有这一项，客户端按 true 处理
   "queued": 0,                   // 已排队、尚未送达的手机指令数
   "settings": { "mode": "auto" },// 在手机上为这个会话选过的 model / effort / mode；没选过的字段不出现，沿用助手的默认
   "usedModel": "Opus 5.6",       // 最近一次实际使用的模型名，未知时为空串
