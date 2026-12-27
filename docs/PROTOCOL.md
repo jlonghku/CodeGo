@@ -90,6 +90,7 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 
 `wss://<host>:<port>/v1/ws`，握手时带 `Authorization: Bearer <token>`。认证失败以关闭码 `4401` 断开。
 每帧是一个 JSON 对象，字段 `t` 为类型。服务端每 30 秒发 WS ping。
+客户端支持时启用 `permessage-deflate` 压缩：`stream` 每次都带累计全文，压缩之后只比新增的部分多一点。语音和通话的连接不压缩。
 
 ### 4.1 数据结构
 
@@ -239,8 +240,8 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 | `session.open` | `sessionId`, `limit`(默认 60) | `session`, `messages[]`(最后 `limit` 条), `total`, `approvals[]`；并订阅该会话 |
 | `session.fetch` | `sessionId`, 以及 `beforeSeq`+`limit` 或 `all:true`；`agentId`(可选) | `messages[]`, `total`；带 `agentId` 时是那个子 Agent 的对话 |
 | `session.close` | `sessionId` | — |
-| `session.send` | `sessionId`, `text`, `attachments[]`(upload id), `fork`(bool，可选) | `queued`(bool)；`fork=true` 时另有 `sessionId`(新会话) |
-| `session.new` | `agent`, `cwd`, `text`, `attachments[]`, `settings`(可选) | `sessionId` |
+| `session.send` | `sessionId`, `text`, `attachments[]`(upload id), `fork`(bool，可选), `key`(可选) | `queued`(bool)；`fork=true` 时另有 `sessionId`(新会话)；`again`(bool，可缺省) |
+| `session.new` | `agent`, `cwd`, `text`, `attachments[]`, `settings`(可选), `key`(可选) | `sessionId`；`again`(bool，可缺省) |
 | `session.configure` | `sessionId`, `settings`(只含要改的 `model` / `effort` / `mode`) | `session`, `live`(bool)：`false` 表示正在运行的这一轮不受影响，从下一轮开始生效 |
 | `agent.configure` | `agent`, `settings`(同上) | `agents[]`；修改这个助手在这台电脑上的默认设置。`kind=full` 的模式不能设为默认，返回 `bad_request` |
 | `usage.refresh` | — | —；重新读取各助手的额度，结果以 `agents` 推送给所有连接。距上次读取不到 1 分钟时不会再读。旧版服务端返回 `bad_request` |
@@ -254,6 +255,10 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 - 会话空闲：立即开始新一轮。
 - 本守护进程正在驱动的一轮进行中：作为**追加指令**送入（Codex 用 `turn/steer`，Claude 进入输入队列并在下一个工具边界生效，Antigravity 在本轮结束后发送）。
 - 电脑上的 IDE 正在驱动：排队，`queued=true`，等电脑上这一轮结束后自动发送。
+
+**重试（`key`）。** 没等到应答就断线时，客户端不知道指令有没有送到。`session.send` 和 `session.new` 可以带上客户端自己生成的
+唯一编号 `key`，重试时用同一个：服务端 6 小时内收到过的不会再执行，直接给出第一次的结果，并带上 `again=true`。
+第一次以错误告终的可以重试。编号只记在内存里，服务端重启后不再认得；不带 `key`（以及旧版服务端）时每次都当作新的指令。
 
 **删除（`sessions.delete`）。** 一次可以删多个，能删的都删掉，每删一个就向所有连接推送 `session.remove`。没有删的列在 `kept` 里，每项为
 `{ "sessionId", "code", "message" }`，`code` 为 `running`（正在运行）、`open`（正开在电脑上的窗口或终端里）或 `failed`（出错，`message` 是原因）。
