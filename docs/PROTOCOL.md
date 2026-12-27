@@ -217,7 +217,7 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 
 | `t` | 字段 | 说明 |
 | --- | --- | --- |
-| `hello` | `device{id,name,os}`, `agents[]`, `approvals[]`, `net`, `serverTime` | 连接成功后的第一帧。`net` 见下一行。`agents[]` 每项 `{ "id", "name", "available", "version", "detail", "options", "usage" }`。`approvals` 为当前全部待处理审批。服务刚启动、还在首次扫描会话时连上来的客户端，要等扫描结束（最多 20 秒）才会收到这一帧，所以收到 `hello` 之后再请求 `sessions.list` 拿到的就是完整列表。 |
+| `hello` | `device{id,name,os,general}`, `agents[]`, `approvals[]`, `net`, `serverTime` | 连接成功后的第一帧。`net` 见下一行。`device.general` 是不属于任何项目的会话（通用会话）共用的目录，旧版服务端没有这一项。`agents[]` 每项 `{ "id", "name", "available", "version", "detail", "options", "usage" }`。`approvals` 为当前全部待处理审批。服务刚启动、还在首次扫描会话时连上来的客户端，要等扫描结束（最多 20 秒）才会收到这一帧，所以收到 `hello` 之后再请求 `sessions.list` 拿到的就是完整列表。 |
 | `net` | `net{hosts[], port, relay}` | 找到这台电脑的所有办法，客户端应记下来供以后重连。`relay` 为 `{ "host", "port", "key", "secret" }`，没有设置中转时为 `null`（客户端应清掉旧的）。电脑上改了中转设置时单独推送一次。 |
 | `agents` | `agents[]` | 助手的可用状态、可选模型、默认设置或额度在 `hello` 之后发生了变化（例如某个助手启动得特别慢，或模型列表刚刚读到）。格式同 `hello.agents`。 |
 | `session.upsert` | `session` | 会话新增或变化，发给所有连接。首次扫描期间不逐条推送。客户端应保证它与 `sessions.list` 的应答按到达顺序生效：应答之后到达的推送比应答里的列表新。 |
@@ -255,6 +255,9 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 - 会话空闲：立即开始新一轮。
 - 本守护进程正在驱动的一轮进行中：作为**追加指令**送入（Codex 用 `turn/steer`，Claude 进入输入队列并在下一个工具边界生效，Antigravity 在本轮结束后发送）。
 - 电脑上的 IDE 正在驱动：排队，`queued=true`，等电脑上这一轮结束后自动发送。
+
+**通用会话。** `session.new` 的 `cwd` 为空，或者等于 `hello` 里的 `device.general` 时，会话在这个共用目录里开始，目录不存在就先建好；
+这些会话的 `project` 是「通用会话」。旧版服务端遇到空的 `cwd` 返回 `bad_request`。
 
 **重试（`key`）。** 没等到应答就断线时，客户端不知道指令有没有送到。`session.send` 和 `session.new` 可以带上客户端自己生成的
 唯一编号 `key`，重试时用同一个：服务端 6 小时内收到过的不会再执行，直接给出第一次的结果，并带上 `again=true`。
