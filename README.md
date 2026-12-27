@@ -31,7 +31,7 @@ CodeGo 和这些助手谁先装都可以：后装的助手，CodeGo 会在半分
 | 查看运行状态 | `codego status` |
 | 更新到最新版本 | `codego update`（重新运行安装命令也可以） |
 | 不设置自动启动 | 安装命令末尾的 `bash` 换成 `bash -s -- --no-service`，之后用 `codego start` 手动启动 |
-| 提前装好语音输入和语音通话 | 末尾换成 `bash -s -- --with-voice`（约 170 MB；不装的话，第一次用语音时自动下载） |
+| 不装本地语音识别（约 170 MB，默认会装） | 末尾换成 `bash -s -- --no-voice`；已经装了的，运行 `codego voice remove`。之后语音输入可以在 App 的设置里改用「手机系统识别」，语音通话用不了；想再装，运行 `codego voice install` |
 | 卸载，保留设置和配对 | 末尾换成 `bash -s -- --uninstall` |
 | 卸载并删除设置和配对 | 末尾换成 `bash -s -- --uninstall --purge` |
 
@@ -43,7 +43,8 @@ CodeGo 和这些助手谁先装都可以：后装的助手，CodeGo 会在半分
 
 1. 下载 [codego-vscode.vsix](https://github.com/jlonghku/CodeGo/releases/latest/download/codego-vscode.vsix)。
 2. 在 VS Code 的扩展面板右上角「…」里选「从 VSIX 安装…」，选中下载的文件。
-3. 点状态栏里的「CodeGo」：可以安装并启动、配对手机、查看状态、设置中转、启动、停止、重启、更新。装好后默认会在登录电脑时自动启动，可以在同一个菜单里关闭。
+3. 插件会自动装好并启动电脑端，右下角有进度，不想装可以取消。随后在后台下载本地语音识别（约 170 MB，可选，同样可以取消）。
+4. 点状态栏里的「CodeGo」：可以配对手机、查看状态、设置中转、开关本地语音识别、启动、停止、重启、更新。装好后默认会在登录电脑时自动启动，可以在同一个菜单里关闭。
 
 不在同一个局域网时也想连接，需要一个中转地址（`codego-relay://…`）：在菜单里选「中转」，粘贴进去按回车，能连上才会启用。
 

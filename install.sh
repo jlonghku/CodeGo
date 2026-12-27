@@ -6,7 +6,8 @@
 # 带选项时：curl -fsSL …/install.sh | bash -s -- --with-voice
 #
 #   --no-service   只安装，不设置登录时自动启动
-#   --with-voice   同时装好语音识别（约 170 MB）；不带时，第一次用语音会自动下载
+#   --no-voice     不装本地语音识别（约 170 MB，默认会装）：语音输入改用手机系统识别，不能语音通话
+#   --with-voice   以前选过不装，现在要装
 #   --uninstall    卸载程序、codego 命令和登录服务；保留设置和配对
 #   --purge        与 --uninstall 一起用：设置、配对、上传的文件和语音模型也删掉
 #
@@ -260,9 +261,17 @@ install_command() {
 }
 
 install_voice() {
-  step "语音识别"
+  if [ "$VOICE" = no ]; then
+    "$LAUNCHER" voice remove </dev/null
+    return 0
+  fi
+  # 以前选过不装的，重新安装时不改变它
+  [ "$VOICE" = yes ] || [ ! -e "$DATA/no-voice" ] || return 0
+  step "本地语音识别（可选，语音输入和语音通话用）"
+  [ "$SERVICE" = 0 ] || say "现在就可以配对手机，不用等它。"
   # 没装好也不影响其他功能：第一次用语音时，守护进程会再下载
   "$LAUNCHER" voice install </dev/null || say "语音识别没有装好，第一次用语音输入时会自动重试。"
+  say "不需要的话，可以移除：$LAUNCHER voice remove"
 }
 
 # ---- 卸载 ----------------------------------------------------------------
@@ -316,7 +325,7 @@ uninstall() {
   done
   if [ "$PURGE" = 1 ]; then
     # 只删 CodeGo 自己写的文件，文件夹里别的东西不动
-    for file in config.json settings.json pairing.json codex-vscode.json claude-hook.json phone-turns.json daemon.log tls uploads models voice bridges claude call; do
+    for file in config.json settings.json pairing.json codex-vscode.json claude-hook.json phone-turns.json daemon.log tls uploads models voice no-voice bridges claude call; do
       rm -rf "${DATA:?}/${file:?}"
     done
     if [ -z "$bridge" ]; then
@@ -338,17 +347,19 @@ uninstall() {
 
 # ---- 入口 ----------------------------------------------------------------
 
-SERVICE=1 VOICE=0 UPDATE=0 UNINSTALL=0 PURGE=0
+SERVICE=1 VOICE=default UPDATE=0 UNINSTALL=0 PURGE=0
 
 main() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-service) SERVICE=0 ;;
-      --with-voice) VOICE=1 ;;
+      --with-voice) VOICE=yes ;;
+      --no-voice) VOICE=no ;;
+      --voice-later) VOICE=later ;; # VS Code 插件用的：后台启动之后，由它来装
       --uninstall) UNINSTALL=1 ;;
       --purge) PURGE=1 ;;
       --update) UPDATE=1 ;; # codego update 用的：只换程序，不动命令和服务的设置
-      -h|--help) say "用法见 https://github.com/jlonghku/CodeGo ；选项：--no-service --with-voice --uninstall [--purge]"; return 0 ;;
+      -h|--help) say "用法见 https://github.com/jlonghku/CodeGo ；选项：--no-service --no-voice --with-voice --uninstall [--purge]"; return 0 ;;
       *) die "未知选项：$1" ;;
     esac
     shift
@@ -388,22 +399,23 @@ main() {
   fi
 
   install_command
-  [ "$VOICE" = 0 ] || install_voice
+  # 只有真的换了位置才传 CODEGO_HOME，服务的配置里就不会多出一项
+  if [ "$DATA" = "$HOME/.codego" ]; then unset CODEGO_HOME; else export CODEGO_HOME="$DATA"; fi
 
   if [ "$SERVICE" = 0 ]; then
+    [ "$VOICE" = later ] || install_voice
     step "安装完成"
     say "启动：$LAUNCHER start"
     say "配对手机：$LAUNCHER pair"
     return 0
   fi
   step "设置登录时自动启动"
-  # 只有真的换了位置才传 CODEGO_HOME，服务的配置里就不会多出一项
-  if [ "$DATA" = "$HOME/.codego" ]; then unset CODEGO_HOME; else export CODEGO_HOME="$DATA"; fi
   "$LAUNCHER" service install </dev/null || die "程序已经装好，但登录服务没有启动，原因见上。处理之后运行：$LAUNCHER service install"
   step "配对手机"
   "$LAUNCHER" pair </dev/null
   say ""
   say "安装完成。手机 App 在 https://github.com/jlonghku/CodeGo/releases/latest 下载。"
+  install_voice
 }
 
 # 整个脚本读完才开始执行：下载中断时不会只运行一半
