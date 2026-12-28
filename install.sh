@@ -430,6 +430,9 @@ main() {
   # 只有真的换了位置才传 CODEGO_HOME，服务的配置里就不会多出一项
   if [ "$DATA" = "$HOME/.codego" ]; then unset CODEGO_HOME; else export CODEGO_HOME="$DATA"; fi
 
+  step "AI 助手"
+  "$LAUNCHER" assistants </dev/null || true
+
   if [ "$SERVICE" = 0 ]; then
     [ "$VOICE" = later ] || install_voice
     step "安装完成"

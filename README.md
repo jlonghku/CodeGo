@@ -1,6 +1,6 @@
 # CodeGo
 
-离开电脑后，用 Android 手机继续电脑上 VS Code 里的 AI 编程会话（Claude Code、Codex、Antigravity）。手机与电脑在局域网内直连；不在同一个局域网时，可以经过你自己的中转服务器，内容端到端加密。
+离开电脑后，用 Android 手机继续电脑上 VS Code 或终端里的 AI 编程会话（Claude Code、Codex、Antigravity）。手机与电脑在局域网内直连；不在同一个局域网时，可以经过你自己的中转服务器，内容端到端加密。
 
 ## 下载
 
@@ -24,7 +24,9 @@ curl -fsSL https://raw.githubusercontent.com/jlonghku/CodeGo/main/install.sh | b
 
 它会下载最新版本并核对校验值，装好依赖，设置成登录时自动启动，最后在终端里显示配对二维码：在手机 App 里点「添加电脑」，扫一下就连上了。整个过程不需要 sudo，也不用手动改 VS Code 的设置：装有 Codex 插件时，CodeGo 会自动在用户设置里加上 `chatgpt.cliExecutable`；装有 Claude Code 时，会在 `~/.claude/settings.json` 里加上审批钩子，让电脑上的权限确认也出现在手机上（不需要的话运行 `codego hooks uninstall`）。
 
-CodeGo 和这些助手谁先装都可以：后装的助手，CodeGo 会在半分钟左右自己发现。Codex 插件是在 VS Code 开着时装的话，发现之后重新载入一次窗口。
+没有 VS Code 也可以用：装助手的官方命令行版并登录就行，安装时会列出这台电脑上装了哪些、没装的怎么装（之后运行 `codego assistants` 也能看）。
+
+CodeGo 和这些助手谁先装都可以：后装的助手，CodeGo 会在半分钟左右自己发现。Antigravity 要登录之后才能用，登录后一两分钟会自动认出来（当时没有手机连着的话，最多十分钟左右）。Codex 插件是在 VS Code 开着时装的话，发现之后重新载入一次窗口。
 
 - 不用先装 Node.js：在 Mac 上会自带一份官网的（约 60 MB，只给 CodeGo 用）。下载不成时改用电脑上已有的，需要 22.18 或更高。
 - 装好后电脑上会接连弹出几个「CodeGo」的询问（「文稿」「桌面」「下载」、网盘、移动硬盘、本地网络），请都点「允许」。只问这一次，以后更新也不会再问，人不在电脑前时手机上的操作就不会被它卡住。点了「不允许」的，可以在「系统设置 → 隐私与安全性 → 文件与文件夹」里改。
@@ -34,6 +36,7 @@ CodeGo 和这些助手谁先装都可以：后装的助手，CodeGo 会在半分
 | --- | --- |
 | 再配对一部手机 | `codego pair` |
 | 查看运行状态 | `codego status` |
+| 查看装了哪些 AI 助手，没装的怎么装 | `codego assistants` |
 | 更新到最新版本 | 会自动更新，见下。想马上更新，运行 `codego update`（重新运行安装命令也可以） |
 | 不要自动更新 | `touch ~/.codego/no-auto-update`；用 VS Code 插件的，在菜单里关闭「自动更新」 |
 | 不设置自动启动 | 安装命令末尾的 `bash` 换成 `bash -s -- --no-service`，之后用 `codego start` 手动启动 |
@@ -60,7 +63,7 @@ CodeGo 和这些助手谁先装都可以：后装的助手，CodeGo 会在半分
 
 ## 使用条件
 
-- 一台装了 CodeGo 电脑端的 Mac，上面已经装好并登录了要用的 VS Code 插件。
+- 一台装了 CodeGo 电脑端的 Mac，上面已经装好并登录了要用的助手（VS Code 插件或官方命令行版，至少一家）。
 - 手机和电脑在同一个局域网，或同一个 VPN / Tailscale 网络里，或者在电脑端设置了中转服务器。
 
 ## 文档
