@@ -157,6 +157,15 @@ older() {
               const i = a.findIndex((n, k) => n !== b[k]); process.exit(i >= 0 && a[i] < b[i] ? 0 : 1)' "$1" "$2"
 }
 
+# same_packages 文件夹 文件夹 → 两份程序要的依赖完全相同时成立
+same_packages() {
+  "$NODE" -e 'const [a, b] = process.argv.slice(1).map((dir) => {
+                const { packages } = JSON.parse(require("node:fs").readFileSync(`${dir}/package-lock.json`, "utf8"));
+                delete packages[""].version;
+                return JSON.stringify(packages);
+              }); process.exit(a === b ? 0 : 1)' "$1" "$2" 2>/dev/null
+}
+
 # ---- 安装 ----------------------------------------------------------------
 
 APPS="$DATA/app"
@@ -170,10 +179,11 @@ install_app() {
   WORK="$(mktemp -d "$APPS/.new.XXXXXX")"
   trap 'rm -rf "${WORK:?}"' EXIT
 
-  local version sum node have="" have_sum="" target="" dir
+  local version sum code node have="" have_sum="" have_code="" target="" dir
   fetch codego-daemon.json "$WORK/info.json"
   version="$(field "$WORK/info.json" version)" || die "读不懂发布信息：$PACKAGE/codego-daemon.json"
   sum="$(field "$WORK/info.json" sha256)"
+  code="$(field "$WORK/info.json" code)" # 0.3.57 起才有
   node="$(field "$WORK/info.json" node)"
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$sum" =~ ^[0-9a-f]{64}$ && "$node" =~ ^[0-9]+\.[0-9]+ ]] ||
     die "发布信息不完整：$PACKAGE/codego-daemon.json"
@@ -185,6 +195,7 @@ install_app() {
     if have="$("$LAUNCHER" version </dev/null 2>/dev/null)"; then
       have="${have##* }"
       have_sum="$(cat "$APPS/current/.sha256" 2>/dev/null || true)"
+      have_code="$(cat "$APPS/current/.code" 2>/dev/null || true)"
     else
       have=""
     fi
@@ -197,6 +208,15 @@ install_app() {
     say "本机的 CodeGo $have 比发布的 $version 还新，不需要更新。"
     return 0
   fi
+  # 只有手机 App 或插件变了的版本：不下载，也就不用重启
+  if [ -n "$have" ] && [ -n "$code" ] && [ "$have_code" = "$code" ]; then
+    say "CodeGo $have 不需要更新：$version 的电脑端没有变化。"
+    return 0
+  fi
+  if [ "$UPDATE$SERVICE" = 10 ] && [ "$(cat "$APPS/.bad" 2>/dev/null || true)" = "$sum" ]; then
+    say "CodeGo $version 上次没有启动成功，不再自动安装。"
+    return 0
+  fi
 
   if [ -n "$have" ]; then step "更新 CodeGo：$have → $version"; else step "安装 CodeGo $version"; fi
   fetch codego-daemon.tar.gz "$WORK/package.tar.gz"
@@ -204,18 +224,26 @@ install_app() {
     die "下载的安装包与发布信息里的 sha256 不一致，没有安装。可能是下载不完整，或者新版本正在发布，请过几分钟再试。"
   mkdir "$WORK/app"
   tar -xzf "$WORK/package.tar.gz" -C "$WORK/app" --strip-components 1 </dev/null
-  say "从 npm 安装依赖…"
-  # npm 自己也要用 node 来运行
-  (cd "$WORK/app" && PATH="$(dirname "$NODE"):$PATH" npm ci --omit=dev --omit=optional --no-audit --no-fund --no-update-notifier --loglevel=error </dev/null) ||
-    die "依赖没有装好，没有改动现有的安装。请检查网络后重试。"
+  # 依赖没变就用上一个版本的：不用上网，在 Mac 上克隆出来的也不多占空间
+  if [ -z "$have" ] || ! same_packages "$APPS/current" "$WORK/app" || ! cp -cR "$APPS/current/node_modules" "$WORK/app/" 2>/dev/null; then
+    rm -rf "$WORK/app/node_modules"
+    say "从 npm 安装依赖…"
+    # npm 自己也要用 node 来运行
+    (cd "$WORK/app" && PATH="$(dirname "$NODE"):$PATH" npm ci --omit=dev --omit=optional --no-audit --no-fund --no-update-notifier --loglevel=error </dev/null) ||
+      die "依赖没有装好，没有改动现有的安装。请检查网络后重试。"
+  fi
   [ "$("$WORK/app/bin/codego" version </dev/null 2>&1)" = "CodeGo $version" ] || die "新版本运行不起来，没有改动现有的安装。"
   printf '%s\n' "$sum" >"$WORK/app/.sha256"
+  printf '%s\n' "$code" >"$WORK/app/.code"
 
   # 正在用的那一份不动：同一个版本号重新发布过时，换一个文件夹名
   dir="$version"
   [ "$dir" != "$target" ] || dir="$version-${sum:0:8}"
   rm -rf "${APPS:?}/${dir:?}"
   mv "$WORK/app" "$APPS/$dir"
+  # 新版本启动不了时，它按这个文件退回上一个版本（src/self-update.ts）
+  rm -f "$APPS/.trial"
+  [ -z "$have" ] || printf '%s\n' "$target" >"$APPS/.trial"
   "$NODE" -e 'const fs = require("node:fs"); const [to, link] = process.argv.slice(1);
               fs.rmSync(`${link}.new`, { force: true }); fs.symlinkSync(to, `${link}.new`); fs.renameSync(`${link}.new`, link)' "$dir" "$APPS/current"
   CHANGED=1
@@ -358,7 +386,7 @@ main() {
       --voice-later) VOICE=later ;; # VS Code 插件用的：后台启动之后，由它来装
       --uninstall) UNINSTALL=1 ;;
       --purge) PURGE=1 ;;
-      --update) UPDATE=1 ;; # codego update 用的：只换程序，不动命令和服务的设置
+      --update) UPDATE=1 ;; # codego update 用的：只换程序，不动命令和服务的设置。自动更新时再加 --no-service：装好但不重启
       -h|--help) say "用法见 https://github.com/jlonghku/CodeGo ；选项：--no-service --no-voice --with-voice --uninstall [--purge]"; return 0 ;;
       *) die "未知选项：$1" ;;
     esac
@@ -389,7 +417,7 @@ main() {
   install_app
 
   if [ "$UPDATE" = 1 ]; then
-    [ "$CHANGED" = 1 ] || return 0
+    [ "$CHANGED$SERVICE" = 11 ] || return 0
     if [ -f "$PLIST" ] && grep -qF "$LAUNCHER" "$PLIST"; then
       CODEGO_HOME="$DATA" "$LAUNCHER" service restart </dev/null
     else
