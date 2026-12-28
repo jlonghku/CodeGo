@@ -4,10 +4,15 @@
 
 ## 下载
 
-- Android 安装包：在 [Releases](https://github.com/jlonghku/CodeGo/releases/latest) 下载最新的 `CodeGo-x.y.z.apk`，需要 Android 8.0 及以上。装好之后，App 会自己检查并提示新版本。
-- 本仓库里的 [dist/CodeGo.apk](dist/CodeGo.apk) 是同一个安装包的最新版本。
+手机和电脑各装一个。安装包都在 [Releases](https://github.com/jlonghku/CodeGo/releases/latest) 里，只保留最近几个版本。
 
-- 电脑端用一条命令安装，也可以用 VS Code 插件安装，见下面两节。
+| 装在哪里 | 怎么装 |
+| --- | --- |
+| 手机 | 在 [最新的 Release](https://github.com/jlonghku/CodeGo/releases/latest) 下载 `CodeGo-x.y.z.apk`，需要 Android 8.0 及以上。装好之后，App 会自己检查并提示新版本 |
+| 电脑，用 VS Code 插件 | 下载 [codego-vscode.vsix](https://github.com/jlonghku/CodeGo/releases/latest/download/codego-vscode.vsix)，见「[用 VS Code 插件安装和设置](#用-vs-code-插件安装和设置)」 |
+| 电脑，用终端 | 运行一条命令，见「[安装电脑端](#安装电脑端)」 |
+
+电脑上的两种方式装的是同一个程序，选一种就行。Release 里的 `codego-daemon` 两个文件由它们自动下载，不用手动下。
 
 ## 安装电脑端
 
