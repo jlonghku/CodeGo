@@ -232,7 +232,8 @@ install_app() {
     (cd "$WORK/app" && PATH="$(dirname "$NODE"):$PATH" npm ci --omit=dev --omit=optional --no-audit --no-fund --no-update-notifier --loglevel=error </dev/null) ||
       die "依赖没有装好，没有改动现有的安装。请检查网络后重试。"
   fi
-  [ "$("$WORK/app/bin/codego" version </dev/null 2>&1)" = "CodeGo $version" ] || die "新版本运行不起来，没有改动现有的安装。"
+  # 这里比正式的位置深一层，程序找不到自带的 Node.js，所以告诉它
+  [ "$(PATH="$(dirname "$NODE"):$PATH" "$WORK/app/bin/codego" version </dev/null 2>&1)" = "CodeGo $version" ] || die "新版本运行不起来，没有改动现有的安装。"
   printf '%s\n' "$sum" >"$WORK/app/.sha256"
   printf '%s\n' "$code" >"$WORK/app/.code"
 
