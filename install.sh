@@ -187,7 +187,7 @@ install_app() {
   node="$(field "$WORK/info.json" node)"
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$sum" =~ ^[0-9a-f]{64}$ && "$node" =~ ^[0-9]+\.[0-9]+ ]] ||
     die "发布信息不完整：$PACKAGE/codego-daemon.json"
-  need_node "$node"
+  [ "$CHECK" = 1 ] || need_node "$node"
 
   if [ -L "$APPS/current" ]; then
     target="$(readlink "$APPS/current")"
@@ -215,6 +215,11 @@ install_app() {
   fi
   if [ "$UPDATE$SERVICE" = 10 ] && [ "$(cat "$APPS/.bad" 2>/dev/null || true)" = "$sum" ]; then
     say "CodeGo $version 上次没有启动成功，不再自动安装。"
+    return 0
+  fi
+
+  if [ "$CHECK" = 1 ]; then
+    say "newer $version $sum"
     return 0
   fi
 
@@ -376,7 +381,7 @@ uninstall() {
 
 # ---- 入口 ----------------------------------------------------------------
 
-SERVICE=1 VOICE=default UPDATE=0 UNINSTALL=0 PURGE=0
+SERVICE=1 VOICE=default UPDATE=0 CHECK=0 UNINSTALL=0 PURGE=0
 
 main() {
   while [ $# -gt 0 ]; do
@@ -388,6 +393,7 @@ main() {
       --uninstall) UNINSTALL=1 ;;
       --purge) PURGE=1 ;;
       --update) UPDATE=1 ;; # codego update 用的：只换程序，不动命令和服务的设置。自动更新时再加 --no-service：装好但不重启
+      --check) CHECK=1 ;; # 与 --update 一起用：只看有没有新版本，不安装。有的话输出一行 newer <版本> <sha256>
       -h|--help) say "用法见 https://github.com/jlonghku/CodeGo ；选项：--no-service --no-voice --with-voice --uninstall [--purge]"; return 0 ;;
       *) die "未知选项：$1" ;;
     esac
@@ -413,11 +419,11 @@ main() {
 
   if [ "$UNINSTALL" = 1 ]; then uninstall; return 0; fi
 
-  [ "$(uname -s)" != Darwin ] || own_node
+  [ "$(uname -s)$CHECK" != Darwin0 ] || own_node
   need_node 22.18
   install_app
 
-  if [ "$UPDATE" = 1 ]; then
+  if [ "$UPDATE$CHECK" != 00 ]; then
     [ "$CHANGED$SERVICE" = 11 ] || return 0
     if [ -f "$PLIST" ] && grep -qF "$LAUNCHER" "$PLIST"; then
       CODEGO_HOME="$DATA" "$LAUNCHER" service restart </dev/null

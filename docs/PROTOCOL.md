@@ -225,9 +225,10 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 
 | `t` | 字段 | 说明 |
 | --- | --- | --- |
-| `hello` | `device{id,name,os,general,folders}`, `agents[]`, `approvals[]`, `net`, `serverTime` | 连接成功后的第一帧。`net` 见下一行。`device.general` 是不属于任何项目的会话（通用会话）共用的目录，旧版服务端没有这一项。`device.folders` 为 `true` 时可以用 `/v1/folders` 选文件夹。`agents[]` 每项 `{ "id", "name", "available", "version", "detail", "options", "usage" }`。`approvals` 为当前全部待处理审批。服务刚启动、还在首次扫描会话时连上来的客户端，要等扫描结束（最多 20 秒）才会收到这一帧，所以收到 `hello` 之后再请求 `sessions.list` 拿到的就是完整列表。 |
+| `hello` | `device{id,name,os,version,general,folders,update}`, `agents[]`, `approvals[]`, `net`, `serverTime` | 连接成功后的第一帧。`net` 见下一行。`device.general` 是不属于任何项目的会话（通用会话）共用的目录，旧版服务端没有这一项。`device.folders` 为 `true` 时可以用 `/v1/folders` 选文件夹。`device.version` 是电脑端的版本号，`device.update` 见 4.3 的「更新电脑端」，旧版服务端都没有。`agents[]` 每项 `{ "id", "name", "available", "version", "detail", "options", "usage" }`。`approvals` 为当前全部待处理审批。服务刚启动、还在首次扫描会话时连上来的客户端，要等扫描结束（最多 20 秒）才会收到这一帧，所以收到 `hello` 之后再请求 `sessions.list` 拿到的就是完整列表。 |
 | `net` | `net{hosts[], port, relay}` | 找到这台电脑的所有办法，客户端应记下来供以后重连。`relay` 为 `{ "host", "port", "key", "secret" }`，没有设置中转时为 `null`（客户端应清掉旧的）。电脑上改了中转设置时单独推送一次。 |
 | `agents` | `agents[]` | 助手的可用状态、可选模型、默认设置或额度在 `hello` 之后发生了变化（例如某个助手启动得特别慢，或模型列表刚刚读到）。格式同 `hello.agents`。 |
+| `update` | `update` | 电脑端自己的更新有了变化，见 4.3 的「更新电脑端」。发给所有连接。 |
 | `session.upsert` | `session` | 会话新增或变化，发给所有连接。首次扫描期间不逐条推送。客户端应保证它与 `sessions.list` 的应答按到达顺序生效：应答之后到达的推送比应答里的列表新。 |
 | `session.remove` | `sessionId` | 会话被删除。 |
 | `msg.upsert` | `sessionId`, `message` | 只发给已 `session.open` 的连接。 |
@@ -253,6 +254,8 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 | `session.configure` | `sessionId`, `settings`(只含要改的 `model` / `effort` / `mode`) | `session`, `live`(bool)：`false` 表示正在运行的这一轮不受影响，从下一轮开始生效 |
 | `agent.configure` | `agent`, `settings`(同上) | `agents[]`；修改这个助手在这台电脑上的默认设置。`kind=full` 的模式不能设为默认，返回 `bad_request` |
 | `usage.refresh` | — | —；重新读取各助手的额度，结果以 `agents` 推送给所有连接。距上次读取不到 1 分钟时不会再读。旧版服务端返回 `bad_request` |
+| `update.check` | — | `update`；立刻看有没有新版本，不安装。见下 |
+| `update.start` | `now`(bool，可选) | `update`；开始更新，马上应答，进度以 `update` 推送。见下 |
 | `session.interrupt` | `sessionId` | — |
 | `sessions.delete` | `sessionIds[]` | `deleted[]`(会话 id), `kept[]`；见下。旧版服务端返回 `bad_request` |
 | `approval.respond` | `approvalId`, `decision`(`allow`\|`allow_always`\|`deny`), `note` | — |
@@ -270,6 +273,14 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 **重试（`key`）。** 没等到应答就断线时，客户端不知道指令有没有送到。`session.send` 和 `session.new` 可以带上客户端自己生成的
 唯一编号 `key`，重试时用同一个：服务端 6 小时内收到过的不会再执行，直接给出第一次的结果，并带上 `again=true`。
 第一次以错误告终的可以重试。编号只记在内存里，服务端重启后不再认得；不带 `key`（以及旧版服务端）时每次都当作新的指令。
+
+**更新电脑端（`update.check`、`update.start`）。** `hello` 里有 `device.update` 时才能用，否则返回 `unsupported`（不是用安装命令装好、随登录启动的）；旧版服务端返回 `bad_request`。`update` 对象：
+
+- `build`：现在运行的构建。同一个版本号可能发布过不止一次，所以比较它，不比较版本号。
+- `latest{version, build}`：可以装、或正在装的新版本；没有这一项就是最新的。客户端连上时，电脑端隔一小时以上会自己再看一次，发现了就推送。
+- `state`：`idle`；`installing` 正在下载安装；`waiting` 已装好，等正在运行的任务做完；`restarting` 马上重启，连接随后断开；`failed` 没有成功，原因在 `message`，可以再次 `update.start`。
+
+有任务在运行时默认等它做完；`now=true` 不等，正在 `waiting` 时也可以再发一次来改主意，运行中的任务会被中断。重启后客户端照常重连：`hello` 里的 `build` 变了就是成功；断开前是 `restarting`、`build` 却没有变，说明新版本启动不了，已经自动退回，这个构建不会再提供。
 
 **删除（`sessions.delete`）。** 一次可以删多个，能删的都删掉，每删一个就向所有连接推送 `session.remove`。没有删的列在 `kept` 里，每项为
 `{ "sessionId", "code", "message" }`，`code` 为 `running`（正在运行）、`open`（正开在电脑上的窗口或终端里）或 `failed`（出错，`message` 是原因）。
