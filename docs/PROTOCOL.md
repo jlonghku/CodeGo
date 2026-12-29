@@ -74,6 +74,13 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 | `GET /v1/blob/<blobId>` | 取回附件原始字节（消息里带 `blobId` 的附件）。 |
 | `GET /v1/export?sessionId=<id>&format=md\|json` | 下载完整上下文。`md` 为 Markdown 文本，`json` 为 `{ session, messages }`（消息不截断）。 |
 | `GET /v1/files/<list\|recent\|search\|info\|raw>` | 只读查看会话的项目文件夹，见下。 |
+| `GET /v1/folders`、`POST /v1/folders` | 新建会话时在电脑上选文件夹，见下。 |
+
+**选文件夹。** `hello` 里的 `device.folders` 为 `true` 时才有。只有文件夹的名字，没有文件；出错时和「项目文件」一样返回 `{ "error", "message" }`。
+
+- `GET /v1/folders`：从哪里开始找。返回 `{ places[] }`，每项 `{ name, path, kind }`，`kind` 是 `home`（主目录）、`folder`（桌面、文稿、下载）、`cloud`（云盘）或 `volume`（其他磁盘）。
+- `GET /v1/folders?path=<完整路径>`：这个文件夹里的下一层文件夹。返回 `{ name, path, folders[], partial }`，`folders` 每项 `{ name, path }`；`path` 都已解析软链接。不列隐藏的、依赖文件夹（`node_modules` 等）、应用和媒体资料库。最多列 1000 个，还有更多时 `partial` 为 `true`。
+- `POST /v1/folders?path=<完整路径>&name=<名字>`：在里面新建一个文件夹，返回它的 `{ name, path }`。名字不合适时返回 400 `bad_name`，已有同名的时返回 409 `exists`。
 
 **项目文件。** 这几个接口都要带 `sessionId`，范围是这个会话的 `cwd`；`path` 相对于它。解析软链接之后落在文件夹外面的路径一律返回 403 `outside`；`cwd` 是用户主目录或其上级时返回 403 `too_wide`。
 出错时返回 `{ "error", "message" }`，`message` 可以直接显示；404 而没有 `message` 说明电脑端版本太旧，没有这组接口。
@@ -166,7 +173,8 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
       "resetsAt": 1798224600000 }           // 恢复时间；0 = 未知或还没开始计
   ],
   "note": "点数余额 28,376",      // 需要单独说一句的情况，可能为空串
-  "at": 1798218000000            // 读取时间
+  "at": 1798218000000,           // 读取时间
+  "account": "3f9c0a52b17de846"  // 账号的代号（散列值，不含邮箱）；同一个账号在每台电脑上都一样，App 据此只显示一次。认不出账号时没有这一项
 }
 ```
 
@@ -217,7 +225,7 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 
 | `t` | 字段 | 说明 |
 | --- | --- | --- |
-| `hello` | `device{id,name,os,general}`, `agents[]`, `approvals[]`, `net`, `serverTime` | 连接成功后的第一帧。`net` 见下一行。`device.general` 是不属于任何项目的会话（通用会话）共用的目录，旧版服务端没有这一项。`agents[]` 每项 `{ "id", "name", "available", "version", "detail", "options", "usage" }`。`approvals` 为当前全部待处理审批。服务刚启动、还在首次扫描会话时连上来的客户端，要等扫描结束（最多 20 秒）才会收到这一帧，所以收到 `hello` 之后再请求 `sessions.list` 拿到的就是完整列表。 |
+| `hello` | `device{id,name,os,general,folders}`, `agents[]`, `approvals[]`, `net`, `serverTime` | 连接成功后的第一帧。`net` 见下一行。`device.general` 是不属于任何项目的会话（通用会话）共用的目录，旧版服务端没有这一项。`device.folders` 为 `true` 时可以用 `/v1/folders` 选文件夹。`agents[]` 每项 `{ "id", "name", "available", "version", "detail", "options", "usage" }`。`approvals` 为当前全部待处理审批。服务刚启动、还在首次扫描会话时连上来的客户端，要等扫描结束（最多 20 秒）才会收到这一帧，所以收到 `hello` 之后再请求 `sessions.list` 拿到的就是完整列表。 |
 | `net` | `net{hosts[], port, relay}` | 找到这台电脑的所有办法，客户端应记下来供以后重连。`relay` 为 `{ "host", "port", "key", "secret" }`，没有设置中转时为 `null`（客户端应清掉旧的）。电脑上改了中转设置时单独推送一次。 |
 | `agents` | `agents[]` | 助手的可用状态、可选模型、默认设置或额度在 `hello` 之后发生了变化（例如某个助手启动得特别慢，或模型列表刚刚读到）。格式同 `hello.agents`。 |
 | `session.upsert` | `session` | 会话新增或变化，发给所有连接。首次扫描期间不逐条推送。客户端应保证它与 `sessions.list` 的应答按到达顺序生效：应答之后到达的推送比应答里的列表新。 |
