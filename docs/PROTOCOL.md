@@ -225,12 +225,12 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 
 | `t` | 字段 | 说明 |
 | --- | --- | --- |
-| `hello` | `device{id,name,os,version,general,folders,update}`, `agents[]`, `approvals[]`, `net`, `serverTime` | 连接成功后的第一帧。`net` 见下一行。`device.general` 是不属于任何项目的会话（通用会话）共用的目录，旧版服务端没有这一项。`device.folders` 为 `true` 时可以用 `/v1/folders` 选文件夹。`device.version` 是电脑端的版本号，`device.update` 见 4.3 的「更新电脑端」，旧版服务端都没有。`agents[]` 每项 `{ "id", "name", "available", "version", "detail", "options", "usage" }`。`approvals` 为当前全部待处理审批。服务刚启动、还在首次扫描会话时连上来的客户端，要等扫描结束（最多 20 秒）才会收到这一帧，所以收到 `hello` 之后再请求 `sessions.list` 拿到的就是完整列表。 |
+| `hello` | `device{id,name,os,version,general,folders,deleteLater,update}`, `agents[]`, `approvals[]`, `net`, `serverTime` | 连接成功后的第一帧。`net` 见下一行。`device.general` 是不属于任何项目的会话（通用会话）共用的目录，旧版服务端没有这一项。`device.folders` 为 `true` 时可以用 `/v1/folders` 选文件夹。`device.deleteLater` 为 `true` 时 `sessions.delete` 可以带 `later`。`device.version` 是电脑端的版本号，`device.update` 见 4.3 的「更新电脑端」，旧版服务端都没有。`agents[]` 每项 `{ "id", "name", "available", "version", "detail", "options", "usage" }`。`approvals` 为当前全部待处理审批。服务刚启动、还在首次扫描会话时连上来的客户端，要等扫描结束（最多 20 秒）才会收到这一帧，所以收到 `hello` 之后再请求 `sessions.list` 拿到的就是完整列表。 |
 | `net` | `net{hosts[], port, relay}` | 找到这台电脑的所有办法，客户端应记下来供以后重连。`relay` 为 `{ "host", "port", "key", "secret" }`，没有设置中转时为 `null`（客户端应清掉旧的）。电脑上改了中转设置时单独推送一次。 |
 | `agents` | `agents[]` | 助手的可用状态、可选模型、默认设置或额度在 `hello` 之后发生了变化（例如某个助手启动得特别慢，或模型列表刚刚读到）。格式同 `hello.agents`。 |
 | `update` | `update` | 电脑端自己的更新有了变化，见 4.3 的「更新电脑端」。发给所有连接。 |
 | `session.upsert` | `session` | 会话新增或变化，发给所有连接。首次扫描期间不逐条推送。客户端应保证它与 `sessions.list` 的应答按到达顺序生效：应答之后到达的推送比应答里的列表新。 |
-| `session.remove` | `sessionId` | 会话被删除。 |
+| `session.remove` | `sessionId` | 会话被删除，或者等电脑上关掉后就删除。 |
 | `msg.upsert` | `sessionId`, `message` | 只发给已 `session.open` 的连接。 |
 | `stream` | `sessionId`, `text` | 助手正在生成的临时文本（累计全文）。`text=null` 表示清除。收到同会话 assistant 的 `msg.upsert` 或状态离开 `running` 时也应清除。 |
 | `subagents` | `sessionId`, `agents[]` | 这个会话的全部子 Agent（SubAgent，按开始时间排列），每次都是完整列表。`session.open` 之后有子 Agent 时推送一次，之后有变化就再推送；只发给已 `session.open` 的连接。 |
@@ -257,7 +257,7 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 | `update.check` | — | `update`；立刻看有没有新版本，不安装。见下 |
 | `update.start` | `now`(bool，可选) | `update`；开始更新，马上应答，进度以 `update` 推送。见下 |
 | `session.interrupt` | `sessionId` | — |
-| `sessions.delete` | `sessionIds[]` | `deleted[]`(会话 id), `kept[]`；见下。旧版服务端返回 `bad_request` |
+| `sessions.delete` | `sessionIds[]`, `later`(bool，可选) | `deleted[]`(会话 id), `later[]`(会话 id), `kept[]`；见下。旧版服务端返回 `bad_request` |
 | `approval.respond` | `approvalId`, `decision`(`allow`\|`allow_always`\|`deny`), `note` | — |
 | `message.detail` | `sessionId`, `messageId`, `agentId`(可选，消息属于某个子 Agent 时) | `message`(不截断) |
 
@@ -284,6 +284,7 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 
 **删除（`sessions.delete`）。** 一次可以删多个，能删的都删掉，每删一个就向所有连接推送 `session.remove`。没有删的列在 `kept` 里，每项为
 `{ "sessionId", "code", "message" }`，`code` 为 `running`（正在运行）、`open`（正开在电脑上的窗口或终端里）或 `failed`（出错，`message` 是原因）。
+带 `later: true` 时，没在运行、只是在电脑上开着的会话不进 `kept`，而是列在 `later` 里：马上推送 `session.remove`、不再出现在列表里，等电脑上没有窗口开着它了再真正删除（Codex 不允许别的程序动一个开着的会话）。在那之前它又有了新的一轮，就以 `session.upsert` 回到列表里，不再删除；服务端重启后仍然记得。
 已经不存在的会话算作删除成功。项目没有单独的删除：把它的会话全部删掉，它就从列表里消失，项目文件夹不受影响。
 助手自己的记录一起移走，但都能在电脑上找回：Claude Code 和 Antigravity 的放进废纸篓里的「CodeGo 删除的会话 …」文件夹，里面写明了原来的位置；Codex 的用它自己的归档功能移走。
 
