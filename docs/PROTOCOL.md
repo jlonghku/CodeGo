@@ -119,7 +119,7 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
   "driver": "none",              // "none" | "codego"(本守护进程在驱动) | "external"(电脑上的 IDE 在驱动)
   "fromPhone": false,            // 上一轮（或正在进行的这一轮）是否由手机发起；客户端只把手机发起的算作未读，电脑上做的默认已看过。旧版服务端没有这一项，客户端按 true 处理
   "queued": 0,                   // 已排队、尚未送达的手机指令数
-  "settings": { "mode": "auto" },// 在手机上为这个会话选过的 model / effort / mode；没选过的字段不出现，沿用助手的默认
+  "settings": { "mode": "auto" },// 在手机上为这个会话选过的 model / effort / mode。没选过模型时 model 为空串（effort 没选过时也是），表示沿用会话自己上次用的；其余没选过的字段不出现，沿用助手的默认
   "usedModel": "Opus 5.6",       // 最近一次实际使用的模型名，未知时为空串
   "usedEffort": "超高"            // 最近一次实际使用的思考强度（显示名），未知时为空串
 }
@@ -136,17 +136,17 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
       "more": true }             // 可缺省：不常用的模型，建议折叠
   ],
   "moreLabel": "其他模型",       // 可缺省：折叠起来的那些模型的统称，缺省为「旧版模型」
-  "keepsEffort": true,           // 可缺省，缺省为 true：没选过强度的会话沿用它上次的强度；false 时用会话所用模型的 defaultEffort
+  "keepsEffort": true,           // 0.3.71 起不再发送，等于 true：没选过强度的会话沿用它上次的强度；false 时用会话所用模型的 defaultEffort
   "modes": [
     { "id": "auto", "name": "自动模式", "description": "…",
       "kind": "auto" }           // "ask" | "edits" | "plan" | "auto" | "full"（从不询问，客户端应二次确认）
   ],
-  "defaults": { "model": "", "effort": "", "mode": "auto" }  // 没单独选过的会话在这台电脑上使用的设置；mode 没设过时是 auto，助手没有 auto 时是它的询问模式
+  "defaults": { "model": "", "effort": "", "mode": "auto" }  // 新会话在这台电脑上使用的设置；mode 对没单独选过的老会话也有效，没设过时是 auto，助手没有 auto 时是它的询问模式
 }
 ```
 
 实际生效的设置 = 会话的 `settings` 逐字段覆盖 `options.defaults`；已经不在列表里的模型、模式，以及所选模型不支持的强度，都当作没有选过。
-`settings.model` 为空串与字段不出现含义不同：前者是明确选了"默认"，后者是沿用 `defaults`。
+`settings.model` 为空串与字段不出现含义不同：前者是沿用会话自己的模型（新会话则是跟随电脑上的设置），后者是沿用 `defaults`。
 
 **SubAgent**：会话里的助手自己派出去干活的一个子 Agent。它们不作为会话出现在 `sessions.list` 里。
 
