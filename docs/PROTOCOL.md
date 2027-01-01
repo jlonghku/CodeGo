@@ -252,7 +252,9 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 | `session.open` | `sessionId`, `limit`(默认 60) | `session`, `messages[]`(最后 `limit` 条), `total`, `approvals[]`；并订阅该会话 |
 | `session.fetch` | `sessionId`, 以及 `beforeSeq`+`limit` 或 `all:true`；`agentId`(可选) | `messages[]`, `total`；带 `agentId` 时是那个子 Agent 的对话，请来的另一家助手也一样 |
 | `session.close` | `sessionId` | — |
-| `session.send` | `sessionId`, `text`, `attachments[]`(upload id), `fork`(bool，可选), `key`(可选) | `queued`(bool)；`fork=true` 时另有 `sessionId`(新会话)；`again`(bool，可缺省) |
+| `session.handover` | `sources[]`, `back`(bool，可选) | `upload`(`id`, `name`, `size`；可能为 `null`), `seen`；见下。旧版服务端返回 `bad_request` |
+| `session.prepare` | `sessionId`，或 `agent`+`cwd`+`settings`(可选) | —；见下。旧版服务端返回 `bad_request` |
+| `session.send` | `sessionId`, `text`, `attachments[]`(upload id), `fork`(bool，可选), `quit`(`idle` / `anyway`，可选，见下), `key`(可选) | `queued`(bool)；`fork=true` 时另有 `sessionId`(新会话)；`again`(bool，可缺省) |
 | `session.new` | `agent`, `cwd`, `text`, `attachments[]`, `settings`(可选), `key`(可选) | `sessionId`；`again`(bool，可缺省) |
 | `session.configure` | `sessionId`, `settings`(只含要改的 `model` / `effort` / `mode`) | `session`, `live`(bool)：`false` 表示正在运行的这一轮不受影响，从下一轮开始生效 |
 | `agent.configure` | `agent`, `settings`(同上) | `agents[]`；修改这个助手在这台电脑上的默认设置。`kind=full` 的模式不能设为默认，返回 `bad_request` |
@@ -272,6 +274,15 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 
 **通用会话。** `session.new` 的 `cwd` 为空，或者等于 `hello` 里的 `device.general` 时，会话在这个共用目录里开始，目录不存在就先建好；
 这些会话的 `project` 是「通用会话」。旧版服务端遇到空的 `cwd` 返回 `bad_request`。
+
+**换助手接着做（`session.handover`）。** 把 `sources` 这几个会话里的对话整理成一个附件，客户端用得到的 `upload.id` 把它随下一条指令交给接着做的助手。
+`sources` 每项为 `{ "sessionId", "known", "seenAt", "endings" }`：对方已经看过它的前 `known` 轮，和 `seenAt`（毫秒）之前的内容；`endings` 是第几轮在什么时刻做完（`{ "3": 1767196800000 }`），
+给没有时间的消息排先后用。后三项都可以不带。`back=true` 表示对方以前做过这件事。应答的 `seen` 是 `{ "<sessionId>": { "turns", "at" } }`，即看完之后看到了哪里，下次作为 `known` 和 `seenAt` 带回来；
+没有对方没看过的内容时 `upload` 为 `null`。附件是用户说的话和助手的答复，按先后排成一条线，长度控制在助手一次能读完；最后一轮没有做完时，也有这一轮执行的步骤。其余的写在电脑上的另一份文件里，附件里有它的路径。
+
+**提前启动（`session.prepare`）。** 用户很快就要在这个会话里（或在这个文件夹里新建的会话里）发指令时可以先发它：助手从启动到能回答要几秒，
+电脑马上开始启动，应答不等它完成。不会发给助手任何内容，会话的状态也不变；2 分钟内没有指令就收起来，Codex 的会话在客户端 `session.close` 之后约 10 秒就放开。发不发、成不成都不影响之后的 `session.send` 和 `session.new`；
+新建时的 `settings` 和这里给的不同，Claude Code 会重新启动。会话在电脑的窗口里开着时什么也不做。
 
 **重试（`key`）。** 没等到应答就断线时，客户端不知道指令有没有送到。`session.send` 和 `session.new` 可以带上客户端自己生成的
 唯一编号 `key`，重试时用同一个：服务端 6 小时内收到过的不会再执行，直接给出第一次的结果，并带上 `again=true`。
@@ -294,7 +305,10 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 **会话被占用（`locked`）与分支。** Codex 同一时间只允许一个程序写入同一个会话：会话在电脑上的
 VS Code / Codex 窗口里打开着时（`live=true` 且不是本守护进程在驱动），`session.send` 返回错误码
 `locked`。此时可以带 `fork: true` 重发同一条内容：守护进程创建一个带完整上下文的分支会话并在其中
-开始这一轮，应答里的 `sessionId` 是新会话的 id，客户端应切换到它。Claude Code 与 Antigravity
+开始这一轮，应答里的 `sessionId` 是新会话的 id，客户端应切换到它。
+占着会话的是 Mac 上的 ChatGPT（Codex）桌面应用时，错误里还有 `quit`：`{ "app": "ChatGPT", "busy": false }`，`busy` 表示里面还有任务在运行。
+这时也可以带 `quit` 重发：守护进程先像按 ⌘Q 那样退出这个应用，再在原会话里开始这一轮。`quit` 为 `"idle"` 时，里面有任务在运行就不退出，
+再次返回 `locked`（`busy` 为 `true`）；为 `"anyway"` 时照样退出。应用没有退出（例如在屏幕上等人确认）返回 `failed`，不会强行结束它。Claude Code 与 Antigravity
 不会返回 `locked`，对它们使用 `fork` 会得到 `failed`。
 
 ### 4.4 实时语音输入
