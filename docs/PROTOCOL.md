@@ -74,6 +74,7 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 | `GET /v1/blob/<blobId>` | 取回附件原始字节（消息里带 `blobId` 的附件）。 |
 | `GET /v1/export?sessionId=<id>&format=md\|json` | 下载完整上下文。`md` 为 Markdown 文本，`json` 为 `{ session, messages }`（消息不截断）。 |
 | `GET /v1/files/<list\|recent\|search\|info\|raw>` | 只读查看会话的项目文件夹，见下。 |
+| `POST /v1/files/upload` | 往会话的项目文件夹里放一个新文件，见下。 |
 | `GET /v1/folders`、`POST /v1/folders` | 新建会话时在电脑上选文件夹，见下。 |
 
 **选文件夹。** `hello` 里的 `device.folders` 为 `true` 时才有。只有文件夹的名字，没有文件；出错时和「项目文件」一样返回 `{ "error", "message" }`。
@@ -90,6 +91,12 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 - `search?q=&limit=60`：路径里包含 `q` 中每个词（空格分隔，不分大小写）的文件，文件名就匹配的在前，其次新的在前。返回格式和范围同 `recent`。0.3.9 及更早的电脑端没有这个接口。
 - `info?path=`：查一个文件。`path` 可以是助手回复里的写法：绝对路径、`file://` 链接、百分号编码、带行号（`a.ts:12`、`a.ts#L12`），或者只有文件名（取项目里最近修改的同名文件）。返回一个 entry，另有 `mime`、`kind`（`image` | `markdown` | `table` | `text` | `other`）和可缺省的 `line`。
 - `raw?path=`：文件的原始字节，支持单段 `Range`。
+
+**上传到项目文件夹。** `hello` 里的 `device.uploads` 为 `true` 时才有；`sessionId`、范围和出错时的返回同上。
+
+- `POST /v1/files/upload?path=<文件夹，空为根目录>&name=<文件名>&key=<客户端生成的 id>`：请求体为原始字节，大小不限。返回新文件的 entry，`name` 是它在电脑上的名字：已有同名的时，名字后面加上 ` (2)`、` (3)`……，不改动原来的文件；不能用的字符换成 `_`。
+- 应带 `Expect: 100-continue`：电脑先检查能不能收，能收才回 `100`，客户端这时再发内容；不能收时直接返回原因，例如 507 `no_space`（磁盘空间不够）、404 `not_found`（文件夹不在了）、403 `denied`。
+- 收完整了才出现在项目里；中途断开不留下任何东西，要从头重传。重传时 `key` 不变：其实已经收完、只是答复没有送到的，直接返回上次的 entry，不会多出一份。90 秒没有收到新的内容时，电脑断开连接。
 
 entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺省，为 `true` 时文件只在云盘上，读取时电脑要先下载。
 
@@ -228,7 +235,7 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 
 | `t` | 字段 | 说明 |
 | --- | --- | --- |
-| `hello` | `device{id,name,os,version,general,folders,deleteLater,update}`, `agents[]`, `approvals[]`, `net`, `serverTime` | 连接成功后的第一帧。`net` 见下一行。`device.general` 是不属于任何项目的会话（通用会话）共用的目录，旧版服务端没有这一项。`device.folders` 为 `true` 时可以用 `/v1/folders` 选文件夹。`device.deleteLater` 为 `true` 时 `sessions.delete` 可以带 `later`。`device.version` 是电脑端的版本号，`device.update` 见 4.3 的「更新电脑端」，旧版服务端都没有。`agents[]` 每项 `{ "id", "name", "available", "version", "detail", "options", "usage" }`。`approvals` 为当前全部待处理审批。服务刚启动、还在首次扫描会话时连上来的客户端，要等扫描结束（最多 20 秒）才会收到这一帧，所以收到 `hello` 之后再请求 `sessions.list` 拿到的就是完整列表。 |
+| `hello` | `device{id,name,os,version,general,folders,deleteLater,uploads,update}`, `agents[]`, `approvals[]`, `net`, `serverTime` | 连接成功后的第一帧。`net` 见下一行。`device.general` 是不属于任何项目的会话（通用会话）共用的目录，旧版服务端没有这一项。`device.folders` 为 `true` 时可以用 `/v1/folders` 选文件夹。`device.deleteLater` 为 `true` 时 `sessions.delete` 可以带 `later`。`device.version` 是电脑端的版本号，`device.update` 见 4.3 的「更新电脑端」，旧版服务端都没有。`agents[]` 每项 `{ "id", "name", "available", "version", "detail", "options", "usage" }`。`approvals` 为当前全部待处理审批。服务刚启动、还在首次扫描会话时连上来的客户端，要等扫描结束（最多 20 秒）才会收到这一帧，所以收到 `hello` 之后再请求 `sessions.list` 拿到的就是完整列表。 |
 | `net` | `net{hosts[], port, relay}` | 找到这台电脑的所有办法，客户端应记下来供以后重连。`relay` 为 `{ "host", "port", "key", "secret" }`，没有设置中转时为 `null`（客户端应清掉旧的）。电脑上改了中转设置时单独推送一次。 |
 | `agents` | `agents[]` | 助手的可用状态、可选模型、默认设置或额度在 `hello` 之后发生了变化（例如某个助手启动得特别慢，或模型列表刚刚读到）。格式同 `hello.agents`。 |
 | `update` | `update` | 电脑端自己的更新有了变化，见 4.3 的「更新电脑端」。发给所有连接。 |
