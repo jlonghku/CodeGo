@@ -112,6 +112,7 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
   "cwd": "/Users/me/proj/app",
   "project": "app",              // cwd 的最后一段
   "status": "idle",              // "idle" | "running" | "waiting"(等待审批/回答) | "error"
+  "onlyAgents": true,            // 可选：自己的一轮已经结束，status 是 running / waiting 只是因为还有子 Agent（包括叫来的别家助手）没做完。这时发送指令直接开始新的一轮，session.interrupt 停掉这些子 Agent
   "updatedAt": 1798181791289,    // 毫秒：上一轮结束的时刻（完成、出错或被中断）。列表按它排序；一轮进行中、或只是在电脑上打开会话时都不变
   "preview": "最后一条消息的摘要",
   "origin": "vscode",            // "vscode" | "cli" | "desktop" | "codego" | "unknown"
@@ -149,12 +150,14 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 `settings.model` 为空串与字段不出现含义不同：前者是沿用会话自己的模型（新会话则是跟随电脑上的设置），后者是沿用 `defaults`。
 
 **SubAgent**：会话里的助手自己派出去干活的一个子 Agent。它们不作为会话出现在 `sessions.list` 里。
+会话请来帮忙的另一家助手（用户说「让 Codex 审一下」时）也在其中，带有 `agent`。它的对话同样用 `session.fetch` 加 `agentId` 读取；它要确认的操作以所属会话的 `sessionId` 发出，标题以「Codex 子 Agent · 」这样的前缀开头，`agent` 是它自己；中断或删除所属会话时它一起中断或删除。
 
 ```jsonc
 {
   "id": "a57c62be…",             // 在所属会话内唯一，用作 session.fetch / message.detail 的 agentId
   "title": "Review the diff",    // 任务名或角色名
-  "type": "general-purpose",     // 子 Agent 的种类，可能为空串
+  "type": "general-purpose",     // 子 Agent 的种类，可能为空串；有 agent 时是那个助手的名字
+  "agent": "codex",              // 可缺省：另一家助手，"claude" | "codex" | "antigravity"；所属会话的助手自己的子 Agent 没有这一项
   "model": "Opus 5.6",           // 显示名，未知时为空串
   "effort": "超高",               // 显示名，未知时为空串
   "status": "running",           // "running" | "done" | "error" | "stopped"（没做完就被停下）
@@ -247,7 +250,7 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 | --- | --- | --- |
 | `sessions.list` | — | `sessions[]` |
 | `session.open` | `sessionId`, `limit`(默认 60) | `session`, `messages[]`(最后 `limit` 条), `total`, `approvals[]`；并订阅该会话 |
-| `session.fetch` | `sessionId`, 以及 `beforeSeq`+`limit` 或 `all:true`；`agentId`(可选) | `messages[]`, `total`；带 `agentId` 时是那个子 Agent 的对话 |
+| `session.fetch` | `sessionId`, 以及 `beforeSeq`+`limit` 或 `all:true`；`agentId`(可选) | `messages[]`, `total`；带 `agentId` 时是那个子 Agent 的对话，请来的另一家助手也一样 |
 | `session.close` | `sessionId` | — |
 | `session.send` | `sessionId`, `text`, `attachments[]`(upload id), `fork`(bool，可选), `key`(可选) | `queued`(bool)；`fork=true` 时另有 `sessionId`(新会话)；`again`(bool，可缺省) |
 | `session.new` | `agent`, `cwd`, `text`, `attachments[]`, `settings`(可选), `key`(可选) | `sessionId`；`again`(bool，可缺省) |
