@@ -90,13 +90,20 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 - `recent?limit=60`：整个项目里最近修改的文件，新的在前，不含隐藏文件、依赖和构建产物。返回 `{ entries[], partial }`；最多找 4 秒，没找完时 `partial` 为 `true`。
 - `search?q=&limit=60`：路径里包含 `q` 中每个词（空格分隔，不分大小写）的文件，文件名就匹配的在前，其次新的在前。返回格式和范围同 `recent`。0.3.9 及更早的电脑端没有这个接口。
 - `info?path=`：查一个文件。`path` 可以是助手回复里的写法：绝对路径、`file://` 链接、百分号编码、带行号（`a.ts:12`、`a.ts#L12`），或者只有文件名（取项目里最近修改的同名文件）。返回一个 entry，另有 `mime`、`kind`（`image` | `markdown` | `table` | `text` | `other`）和可缺省的 `line`。
-- `raw?path=`：文件的原始字节，支持单段 `Range`。
+- `raw?path=`：文件的原始字节，支持单段 `Range`。带 `Range` 和 `Accept-Encoding: gzip`、并且这一段不超过 4 MB 时，压得小的会用 gzip 压缩（`Content-Encoding: gzip`），`Content-Range` 按压缩之前算。分几段取时，`ETag` 说明它们是不是同一份内容：`"<文件编号>-<修改时间>"`。
 
 **上传到项目文件夹。** `hello` 里的 `device.uploads` 为 `true` 时才有；`sessionId`、范围和出错时的返回同上。
 
 - `POST /v1/files/upload?path=<文件夹，空为根目录>&name=<文件名>&key=<客户端生成的 id>`：请求体为原始字节，大小不限。返回新文件的 entry，`name` 是它在电脑上的名字：已有同名的时，名字后面加上 ` (2)`、` (3)`……，不改动原来的文件；不能用的字符换成 `_`。
 - 应带 `Expect: 100-continue`：电脑先检查能不能收，能收才回 `100`，客户端这时再发内容；不能收时直接返回原因，例如 507 `no_space`（磁盘空间不够）、404 `not_found`（文件夹不在了）、403 `denied`。
-- 收完整了才出现在项目里；中途断开不留下任何东西，要从头重传。重传时 `key` 不变：其实已经收完、只是答复没有送到的，直接返回上次的 entry，不会多出一份。90 秒没有收到新的内容时，电脑断开连接。
+- 收完整了才出现在项目里。重传时 `key` 不变：其实已经收完、只是答复没有送到的，直接返回上次的 entry，不会多出一份。90 秒没有收到新的内容时，电脑断开连接。
+
+**分段上传。** `hello` 里的 `device.uploadPieces` 为 `true` 时，`/v1/files/upload` 和 `/v1/upload` 都可以把一个文件切成几段，用几条连接同时传，先后不限：
+
+- 每段一个请求，`key` 相同，另带 `at=<这一段从文件的第几个字节开始>`；最后一段带 `last=1`。`/v1/files/upload` 可以再带 `size=<整个文件的大小>`，用来检查磁盘空间；`/v1/upload` 的文件类型改用 `mime=` 给出。
+- 请求体可以用 gzip 压缩，带 `Content-Encoding: gzip`；`at` 按压缩之前算。
+- 还没收齐时返回 `{ "arrival": "<id>" }`，收齐的那一次返回和整个上传时一样的结果。`arrival` 和之前的不同，说明电脑上已经没有之前收到的各段了（重新启动过，或者停了一个小时以上），要从头补。
+- 断了只需重传没有得到答复的那几段；同一段传两次没有关系。
 
 entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺省，为 `true` 时文件只在云盘上，读取时电脑要先下载。
 
