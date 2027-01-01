@@ -258,6 +258,7 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 | `session.new` | `agent`, `cwd`, `text`, `attachments[]`, `settings`(可选), `key`(可选) | `sessionId`；`again`(bool，可缺省) |
 | `session.configure` | `sessionId`, `settings`(只含要改的 `model` / `effort` / `mode`) | `session`, `live`(bool)：`false` 表示正在运行的这一轮不受影响，从下一轮开始生效 |
 | `agent.configure` | `agent`, `settings`(同上) | `agents[]`；修改这个助手在这台电脑上的默认设置。`kind=full` 的模式不能设为默认，返回 `bad_request` |
+| `device.wake` | — | —；有人正看着手机，见下。旧版服务端返回 `bad_request` |
 | `usage.refresh` | — | —；重新读取各助手的额度，结果以 `agents` 推送给所有连接。距上次读取不到 1 分钟时不会再读。旧版服务端返回 `bad_request` |
 | `update.check` | — | `update`；立刻看有没有新版本，不安装。见下 |
 | `update.start` | `now`(bool，可选) | `update`；开始更新，马上应答，进度以 `update` 推送。见下 |
@@ -283,6 +284,9 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 **提前启动（`session.prepare`）。** 用户很快就要在这个会话里（或在这个文件夹里新建的会话里）发指令时可以先发它：助手从启动到能回答要几秒，
 电脑马上开始启动，应答不等它完成。不会发给助手任何内容，会话的状态也不变；2 分钟内没有指令就收起来，Codex 的会话在客户端 `session.close` 之后约 10 秒就放开。发不发、成不成都不影响之后的 `session.send` 和 `session.new`；
 新建时的 `settings` 和这里给的不同，Claude Code 会重新启动。会话在电脑的窗口里开着时什么也不做。
+
+**叫醒电脑（`device.wake`）。** 睡着的 Mac 隔一阵会自己醒几秒到一分钟，连接可能正是这时建立的，随后它又会睡着。客户端在前台时，收到 `hello` 后和每次回到前台时发一次：
+电脑只是半醒时就不再睡回去，屏幕不亮（用电池时会亮约一秒）；本来就醒着时什么也不做。在后台自动重连时不要发。`session.prepare`、`session.send`、`session.new`、`session.interrupt`、`approval.respond` 有同样的作用。
 
 **重试（`key`）。** 没等到应答就断线时，客户端不知道指令有没有送到。`session.send` 和 `session.new` 可以带上客户端自己生成的
 唯一编号 `key`，重试时用同一个：服务端 6 小时内收到过的不会再执行，直接给出第一次的结果，并带上 `again=true`。
