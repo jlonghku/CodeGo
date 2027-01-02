@@ -306,8 +306,8 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 `session.send` 的语义：
 
 - 会话空闲：立即开始新一轮。
-- 本守护进程正在驱动的一轮进行中：作为**追加指令**送入（Codex 用 `turn/steer`，Claude 进入输入队列并在下一个工具边界生效，Antigravity 在本轮结束后发送）。
-- 电脑上的 IDE 正在驱动：排队，`queued=true`，等电脑上这一轮结束后自动发送。
+- 本守护进程正在驱动的一轮进行中：作为**追加指令**送入（Codex 用 `turn/steer`，Claude 进入输入队列并在下一个工具边界生效，Antigravity 在当前这一步做完后读到）。助手这时收不了的先留着，`session.queued` 是留着的条数，能收了或者这一轮结束了就自动送达。
+- 电脑上的 IDE 正在驱动：Claude Code 和 Antigravity 的窗口，守护进程连得上时，同样送进正在跑的一轮；其余情况排队，`queued=true`，等电脑上这一轮结束后自动发送。
 
 **通用会话。** `session.new` 的 `cwd` 为空，或者等于 `hello` 里的 `device.general` 时，会话在这个共用目录里开始，目录不存在就先建好；
 这些会话的 `project` 是「通用会话」。旧版服务端遇到空的 `cwd` 返回 `bad_request`。
