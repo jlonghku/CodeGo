@@ -75,6 +75,8 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 | `GET /v1/export?sessionId=<id>&format=md\|json` | 下载完整上下文。`md` 为 Markdown 文本，`json` 为 `{ session, messages }`（消息不截断）。 |
 | `GET /v1/files/<list\|recent\|search\|info\|raw>` | 只读查看会话的项目文件夹，见下。 |
 | `POST /v1/files/upload` | 往会话的项目文件夹里放一个新文件，见下。 |
+| `POST /v1/files/tree` | 一次读出项目里的很多个文件夹，见下。 |
+| `POST /v1/files/rename` | 给项目文件夹里的文件或文件夹改名，见下。 |
 | `POST /v1/files/weigh`、`POST /v1/files/delete` | 删除项目文件夹里的文件和文件夹，见下。 |
 | `GET /v1/folders`、`POST /v1/folders` | 新建会话时在电脑上选文件夹，见下。 |
 
@@ -93,6 +95,11 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 - `info?path=`：查一个文件。`path` 可以是助手回复里的写法：绝对路径、`file://` 链接、百分号编码、带行号（`a.ts:12`、`a.ts#L12`），或者只有文件名（取项目里最近修改的同名文件）。返回一个 entry，另有 `mime`、`kind`（`image` | `markdown` | `table` | `text` | `other`）和可缺省的 `line`。
 - `raw?path=`：文件的原始字节，支持单段 `Range`。带 `Range` 和 `Accept-Encoding: gzip`、并且这一段不超过 4 MB 时，压得小的会用 gzip 压缩（`Content-Encoding: gzip`），`Content-Range` 按压缩之前算。分几段取时，`ETag` 说明它们是不是同一份内容：`"<文件编号>-<修改时间>"`。
 
+**一次读出很多个文件夹。** `hello` 里的 `device.fileTree` 为 `true` 时才有；`sessionId`、范围和出错时的返回同上。用来全部展开，和刷新展开着的那些文件夹。
+
+- `POST /v1/files/tree`：请求体 `{ "paths": [], "deep": false, "hidden": false }`，空串是项目文件夹本身。`deep` 为 `true` 时连同里面的所有文件夹，一层一层读；软链接、隐藏的、依赖和构建产物的文件夹只列出来，不往里面读，除非它自己就在 `paths` 里。
+- 返回 `{ folders[], partial }`，`folders` 每项 `{ path, entries[], total, hidden, next }`，排序同 `list`；每个文件夹最多给 200 项，但里面的文件夹都在，`next` 是下一页的 `offset`，等于 `total` 时没有了。读不出来的那一项是 `{ path, error }`。一共最多约 20000 项、6 秒，超过时最深的几层没有读，`partial` 为 `true`。带 `Accept-Encoding: gzip` 时压缩。
+
 **上传到项目文件夹。** `hello` 里的 `device.uploads` 为 `true` 时才有；`sessionId`、范围和出错时的返回同上。
 
 - `POST /v1/files/upload?path=<文件夹，空为根目录>&name=<文件名>&key=<客户端生成的 id>`：请求体为原始字节，大小不限。返回新文件的 entry，`name` 是它在电脑上的名字：已有同名的时，名字后面加上 ` (2)`、` (3)`……，不改动原来的文件；不能用的字符换成 `_`。
@@ -105,6 +112,10 @@ codego://pair?id=<deviceId>&n=<urlencoded 名称>&h=<ip1>,<ip2>&p=<port>&c=<code
 - 请求体可以用 gzip 压缩，带 `Content-Encoding: gzip`；`at` 按压缩之前算。
 - 还没收齐时返回 `{ "arrival": "<id>" }`，收齐的那一次返回和整个上传时一样的结果。`arrival` 和之前的不同，说明电脑上已经没有之前收到的各段了（重新启动过，或者停了一个小时以上），要从头补。
 - 断了只需重传没有得到答复的那几段；同一段传两次没有关系。
+
+**改名。** `hello` 里的 `device.fileRename` 为 `true` 时才有；`sessionId`、范围和出错时的返回同上。
+
+- `POST /v1/files/rename`：请求体 `{ "path", "name" }`，文件和文件夹都行，留在原来的文件夹里；返回改名后的 entry。已有同名的时返回 409 `exists`，不改动任何东西（只改大小写可以）；名字不能用时返回 400 `bad_name`；项目文件夹本身返回 403 `root`。软链接只改链接本身。
 
 **删除项目文件。** `hello` 里的 `device.fileDelete` 为 `true` 时才有；`sessionId`、范围和出错时的返回同上。两个接口的请求体都是 `{ "paths": [] }`，1 到 500 个相对路径，文件和文件夹都行；已经包含在另一个里面的不重复算。其中有一个不在项目里（403 `outside`），或者是项目文件夹本身（403 `root`），就一个也不删。
 
@@ -248,7 +259,7 @@ entry 为 `{ "name", "path", "dir", "size", "mtime", "cloud" }`；`cloud` 可缺
 
 | `t` | 字段 | 说明 |
 | --- | --- | --- |
-| `hello` | `device{id,name,os,version,general,folders,deleteLater,uploads,uploadPieces,fileDelete,update}`, `agents[]`, `approvals[]`, `net`, `serverTime` | 连接成功后的第一帧。`net` 见下一行。`device.general` 是不属于任何项目的会话（通用会话）共用的目录，旧版服务端没有这一项。`device.folders` 为 `true` 时可以用 `/v1/folders` 选文件夹。`device.deleteLater` 为 `true` 时 `sessions.delete` 可以带 `later`。`device.version` 是电脑端的版本号，`device.update` 见 4.3 的「更新电脑端」，旧版服务端都没有。`agents[]` 每项 `{ "id", "name", "available", "version", "detail", "options", "usage" }`。`approvals` 为当前全部待处理审批。服务刚启动、还在首次扫描会话时连上来的客户端，要等扫描结束（最多 20 秒）才会收到这一帧，所以收到 `hello` 之后再请求 `sessions.list` 拿到的就是完整列表。 |
+| `hello` | `device{id,name,os,version,general,folders,deleteLater,uploads,uploadPieces,fileDelete,fileTree,fileRename,update}`, `agents[]`, `approvals[]`, `net`, `serverTime` | 连接成功后的第一帧。`net` 见下一行。`device.general` 是不属于任何项目的会话（通用会话）共用的目录，旧版服务端没有这一项。`device.folders` 为 `true` 时可以用 `/v1/folders` 选文件夹。`device.deleteLater` 为 `true` 时 `sessions.delete` 可以带 `later`。`device.version` 是电脑端的版本号，`device.update` 见 4.3 的「更新电脑端」，旧版服务端都没有。`agents[]` 每项 `{ "id", "name", "available", "version", "detail", "options", "usage" }`。`approvals` 为当前全部待处理审批。服务刚启动、还在首次扫描会话时连上来的客户端，要等扫描结束（最多 20 秒）才会收到这一帧，所以收到 `hello` 之后再请求 `sessions.list` 拿到的就是完整列表。 |
 | `net` | `net{hosts[], port, relay}` | 找到这台电脑的所有办法，客户端应记下来供以后重连。`relay` 为 `{ "host", "port", "key", "secret" }`，没有设置中转时为 `null`（客户端应清掉旧的）。电脑上改了中转设置时单独推送一次。 |
 | `agents` | `agents[]` | 助手的可用状态、可选模型、默认设置或额度在 `hello` 之后发生了变化（例如某个助手启动得特别慢，或模型列表刚刚读到）。格式同 `hello.agents`。 |
 | `update` | `update` | 电脑端自己的更新有了变化，见 4.3 的「更新电脑端」。发给所有连接。 |
